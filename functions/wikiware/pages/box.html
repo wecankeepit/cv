@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<!-- wikiware box
+The box is one HTML document of its own: the prompt box, the conversation and the arrows around the {{words.page}}. Each visitor has
+a copy they may change. From the outside in:
+
+#site                 an iframe that shows the {{words.page}} page. What is inside it is the page, not the box. It fills the window,
+                      less --dock-height at the bottom and --rail-width at the right.
+.dock#dock            the bottom panel, fixed to the bottom edge, its children centred at most 700px wide. In order:
+  #chips              the suggestion buttons shown to a new visitor; a click sends the button's own text
+  form#chatForm       .chat-form, the rounded box: textarea#chatInput, then .chat-form__row with #attachButton (paperclip),
+                      #attachList (attached files), #charCount and #chatSubmit (the round send button); then #attachNote
+  #account            one line: which AI answers (#accountText), and the button that asks to switch
+  .fineprint          the note on where changes are kept
+.rail#rail            the right panel, the conversation: .rail__bar (its title), #railBody (scrolls), #messagesContainer
+                      with one .transcript-entry (.user or .assistant) for each message, holding .transcript-role,
+                      .transcript-text and .transcript-actions; then #typingIndicator while an answer is on its way.
+                      The entries are drawn again whenever the conversation changes.
+.strip--b, .strip--r  the edges a drag resizes the panels by
+.tabs                 the two round arrows, #tabB and #tabR, that open and close the panels
+
+Look: colours are CSS variables on :root and :root[data-theme='dark']: --bg-primary, --text-primary, --text-secondary,
+--link-color, --input-bg, --input-border, --panel-bg, --code-bg, --edge. Set both themes. A closed panel has .is-closed.
+On a window under 768px wide the conversation covers the page.
+To put the bottom panel somewhere else, move #dock, #site and .strip--b together, and .tabs if they would overlap.
+
+Script: the functions below are global. The core of the site (outside this document) gives the box one object:
+  wikiware.send(text)         sends a prompt as the visitor. Resolves to true when it was taken. Call it only from a click
+                              or a key press: at any other time it is refused.
+  wikiware.onState(fn)        runs fn(state) now and after every change. state: { messages: [{ role: 'user'|'assistant',
+                              text, html, files, by, patchId }], loading, progress: { text, steps }, suggest, account, theme }
+  wikiware.on(name, fn)       'sent', 'answered' (with { changedPage }) and 'notice'
+  wikiware.save(name, value)  keeps a value for this box in this browser, for good; wikiware.saved[name] reads it back
+  wikiware.hold(name, value)  keeps it only until the tab is reloaded; wikiware.held[name]
+  wikiware.attach(files), wikiware.detach(id), wikiware.undo(patchId), wikiware.changes()
+  wikiware.account()          opens the core’s sign-in window, or goes back from the account in use
+localStorage, fetch, alert, confirm and prompt do not work here. The sign-ins, sending, saving and the bar with
+"Reset to published" belong to the core and cannot be changed from the box.
+-->
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The box around {{words.name}}'s {{words.whole}}</title>
+  <style>
+    :root {
+      --bg-primary: #ffffff;
+      --text-primary: #000000;
+      --text-secondary: #666666;
+      --link-color: #1155cc;
+      --input-bg: rgba(255, 255, 255, 0.92);
+      --panel-bg: rgba(255, 255, 255, 0.97);
+      --input-border: #cccccc;
+      --code-bg: #f3f3f3;
+      --edge: #e2e8f0;
+      --edge-hover: #f1f5f9;
+      --edge-icon: #0b0f1a;
+    }
+
+    :root[data-theme='dark'] {
+      --bg-primary: #121212;
+      --text-primary: #e0e0e0;
+      --text-secondary: #aaaaaa;
+      --link-color: #8ab4f8;
+      --input-bg: rgba(30, 30, 30, 0.92);
+      --panel-bg: rgba(24, 24, 24, 0.97);
+      --input-border: #444444;
+      --code-bg: #2a2a2a;
+      --edge: #2e2e2e;
+      --edge-hover: #242424;
+      --edge-icon: #fafafa;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: Arial, sans-serif;
+      line-height: 1.15;
+    }
+
+    a {
+      color: var(--link-color);
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    #site {
+      position: fixed;
+      inset: 0;
+      width: calc(100% - var(--rail-width, 0px));
+      height: calc(100% - var(--dock-height, 0px));
+      border: 0;
+      background: var(--bg-primary);
+    }
+
+    /* --- Two panels around the page: along the bottom, the box a visitor
+       writes in; on the right, the conversation. The page sits beside them, never under them, so
+       the page stays clear. Each has a round arrow that closes it, opens it, or drags its size. --- */
+    :root {
+      --tab: 40px;
+      --tab-inset: 16px;
+      --tab-gap: 12px;
+      --tab-icon: 20px;
+      --strip: 8px;
+    }
+
+    .dock {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: var(--rail-width, 0px);
+      max-height: 100%;
+      padding: 12px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      overflow-y: auto;
+      background: var(--bg-primary);
+      border-top: 1px solid var(--edge);
+      z-index: 11;
+    }
+
+    .dock.is-closed {
+      display: none;
+    }
+
+    .dock>* {
+      flex: none;
+      width: 100%;
+      max-width: 700px;
+      box-sizing: border-box;
+    }
+
+    .rail {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: var(--rail-width, 0px);
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-primary);
+      border-left: 1px solid var(--edge);
+      z-index: 12;
+    }
+
+    .rail.is-closed,
+    .strip.is-closed {
+      display: none;
+    }
+
+    .strip {
+      position: fixed;
+      touch-action: none;
+      z-index: 31;
+    }
+
+    .strip--b {
+      left: 0;
+      right: var(--rail-width, 0px);
+      bottom: calc(var(--dock-height, 0px) - var(--strip) / 2);
+      height: var(--strip);
+      cursor: row-resize;
+    }
+
+    /* Wholly on the panel's side of the edge: the page's scrollbar is on the other. */
+    .strip--r {
+      top: 0;
+      bottom: 0;
+      right: calc(var(--rail-width, 0px) - var(--strip));
+      width: var(--strip);
+      cursor: col-resize;
+    }
+
+    .tabs {
+      position: fixed;
+      right: min(var(--rail-width, 0px) + var(--tab-inset), 100% - 2 * var(--tab) - var(--tab-gap));
+      bottom: min(var(--dock-height, 0px) + var(--tab-inset), 100% - var(--tab));
+      display: flex;
+      gap: var(--tab-gap);
+      z-index: 50;
+    }
+
+    .tab {
+      position: relative;
+      width: var(--tab);
+      height: var(--tab);
+      padding: 0;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--edge);
+      border-radius: 50%;
+      background: var(--bg-primary);
+      color: var(--edge-icon);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #tabB {
+      cursor: row-resize;
+    }
+
+    #tabR {
+      cursor: col-resize;
+    }
+
+    .tab:hover {
+      background: var(--edge-hover);
+    }
+
+    .tab svg {
+      width: var(--tab-icon);
+      height: var(--tab-icon);
+    }
+
+    /* Something new is in the closed conversation. */
+    .tab.has-news::after {
+      content: '';
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--link-color);
+    }
+
+    .linklike {
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+      color: var(--link-color);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    .account select {
+      font: inherit;
+      color: var(--text-primary);
+      background: var(--bg-primary);
+      border: 1px solid var(--input-border);
+      border-radius: 4px;
+      padding: 1px 2px;
+    }
+
+    /* --- Conversation --- */
+    .rail__bar {
+      flex: none;
+      padding: 12px 16px 8px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .rail__body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 4px 16px 16px;
+      overflow-wrap: anywhere;
+    }
+
+    .rail__empty {
+      font-size: 0.9rem;
+      line-height: 1.4;
+      color: var(--text-secondary);
+    }
+
+    .transcript-entry {
+      margin-bottom: 0.6rem;
+      display: flex;
+      flex-direction: column;
+      animation: fadeIn 0.4s ease;
+    }
+
+    .transcript-entry.user {
+      align-items: flex-end;
+    }
+
+    .transcript-role {
+      font-weight: bold;
+      margin-bottom: 0.1rem;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+    }
+
+    .transcript-text {
+      max-width: 92%;
+      font-size: 11pt;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .user .transcript-text {
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 8px;
+      border-bottom-right-radius: 2px;
+      padding: 0.4rem 0.8rem;
+      white-space: pre-wrap;
+    }
+
+    .transcript-text h1,
+    .transcript-text h2,
+    .transcript-text h3 {
+      margin: 0.8em 0 0.3em 0;
+      line-height: 1.3;
+      font-size: 12pt;
+      font-weight: 700;
+    }
+
+    .transcript-text p {
+      margin: 0 0 0.5em 0;
+    }
+
+    .transcript-text ul,
+    .transcript-text ol {
+      margin: 0.3em 0 0.5em 0;
+      padding-left: 1.5em;
+    }
+
+    .transcript-text li {
+      margin: 0 0 0.3em 0;
+    }
+
+    .transcript-text code {
+      background: var(--code-bg);
+      padding: 0 3px;
+      border-radius: 3px;
+    }
+
+    .transcript-actions {
+      display: flex;
+      gap: 14px;
+      font-size: 0.85rem;
+      margin-top: 2px;
+    }
+
+    .transcript-entry.is-error .transcript-text {
+      color: #b3261e;
+    }
+
+    [data-theme='dark'] .transcript-entry.is-error .transcript-text {
+      color: #f2b8b5;
+    }
+
+    .steps {
+      margin: 6px 0 0;
+      padding: 0;
+      list-style: none;
+      font-size: 12px;
+      line-height: 1.5;
+      opacity: 0.75;
+    }
+
+    .steps li { padding-left: 14px; position: relative; overflow-wrap: anywhere; }
+
+    .steps li::before { content: '\2022'; position: absolute; left: 2px; }
+
+    .typing {
+      font-style: italic;
+      color: var(--text-secondary);
+      transition: opacity 0.3s ease;
+    }
+
+    /* --- First-visit suggestions --- */
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+    }
+
+    .chips button {
+      font: inherit;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      background: var(--panel-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 999px;
+      padding: 4px 11px;
+      cursor: pointer;
+    }
+
+    .chips button:hover {
+      color: var(--text-primary);
+      border-color: var(--text-secondary);
+    }
+
+    /* --- The box. Text on top;
+       under it a paperclip, the attached files, and send. --- */
+    .chat-form {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      background: var(--input-bg);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 8px;
+      border-radius: 16px;
+      border: 1px solid var(--input-border);
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+    }
+
+    .chat-form:focus-within {
+      border-color: var(--text-secondary);
+    }
+
+    .chat-form.is-dropping {
+      border-style: dashed;
+      border-color: var(--text-primary);
+    }
+
+    .chat-form textarea {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      resize: none;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 1rem;
+      line-height: 1.4;
+      outline: none;
+      padding: 4px 8px;
+      max-height: 132px;
+      overflow-y: auto;
+    }
+
+    .chat-form__row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      min-height: 32px;
+    }
+
+    .chat-form__files {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px 0;
+    }
+
+    .chat-form__file {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 100%;
+      overflow: hidden;
+      border-radius: 6px;
+      background: var(--input-border);
+      padding: 2px 4px 2px 8px;
+      font-size: 0.75rem;
+      color: var(--text-primary);
+    }
+
+    .chat-form__file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 180px;
+    }
+
+    .chat-form__file-state {
+      flex: none;
+      font-family: ui-monospace, monospace;
+      font-size: 0.65rem;
+      color: var(--text-secondary);
+    }
+
+    .chat-form__file-state.is-failed {
+      color: #e5484d;
+    }
+
+    .chat-form__file-bar {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 2px;
+      background: #0ea5e9;
+    }
+
+    .chat-form__file button {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: inherit;
+      font-size: 0.8rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .chat-form__file button:hover:not(:disabled) {
+      background: var(--bg-primary);
+    }
+
+    .chat-form__icon {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: opacity 0.2s, background 0.2s;
+    }
+
+    .chat-form__icon[hidden] {
+      display: none;
+    }
+
+    .chat-form__icon:hover:not(:disabled) {
+      background: var(--input-border);
+      color: var(--text-primary);
+    }
+
+    .chat-form__icon.chat-form__send,
+    .chat-form__icon.chat-form__send:hover:not(:disabled) {
+      background: var(--text-primary);
+      color: var(--bg-primary);
+    }
+
+    .chat-form__icon.chat-form__send:hover:not(:disabled) {
+      opacity: 0.8;
+    }
+
+    .chat-form button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .chat-form__char-count {
+      flex: none;
+      align-self: center;
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      opacity: 0.6;
+      pointer-events: none;
+    }
+
+    .chat-form__note {
+      margin: 0;
+      padding: 0 8px 2px;
+      font-size: 0.72rem;
+      color: #d97706;
+    }
+
+    .account {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      text-align: center;
+      padding: 0 10px;
+    }
+
+    .account[hidden] { display: none; }
+
+    .fineprint {
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      text-align: center;
+      width: auto;
+      padding: 2px 10px;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+      }
+
+      to {
+        opacity: 1;
+      }
+    }
+
+    @media (pointer: coarse), (max-width: 767px) {
+      :root {
+        --tab: 34px;
+        --tab-inset: 10px;
+        --tab-gap: 8px;
+        --tab-icon: 18px;
+        --strip: 16px;
+      }
+    }
+
+    /* A narrow screen has no room for the page beside the conversation: it opens over the page and
+       above the box, and the arrows then sit on its lower edge. */
+    @media (max-width: 767px) {
+      #site {
+        width: 100%;
+      }
+
+      .dock,
+      .strip--b {
+        right: 0;
+      }
+
+      .rail,
+      .strip--r {
+        bottom: var(--dock-height, 0px);
+      }
+
+      .rail__body {
+        padding-bottom: 60px;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .dock {
+        padding: 0.5rem;
+      }
+
+      .chips {
+        display: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <iframe id="site" data-wikiware-page title="{{words.frame}}"
+    sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe>
+
+  <div class="dock" id="dock" role="region" aria-label="bottom panel">
+    <div class="chips" id="chips">
+{{#each words.suggestions}}
+      <button type="button">{{.}}</button>
+{{/each}}
+    </div>
+
+    <form class="chat-form" id="chatForm">
+      <textarea id="chatInput" rows="1" placeholder="{{words.hint}}"
+        autocomplete="off"></textarea>
+      <div class="chat-form__row">
+        <button type="button" class="chat-form__icon" id="attachButton" aria-label="Attach files" title="Attach files" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </button>
+        <input type="file" id="attachInput" multiple hidden />
+        <div class="chat-form__files" id="attachList"></div>
+        <span id="charCount" class="chat-form__char-count" style="display:none;"></span>
+        <button type="submit" class="chat-form__icon chat-form__send" id="chatSubmit" aria-label="Send" title="Send" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+        </button>
+      </div>
+      <p class="chat-form__note" id="attachNote" role="status" hidden></p>
+    </form>
+
+    <div class="account" id="account" hidden><span id="accountText"></span>
+      <label id="plansLevelBox" hidden>Level <select id="plansLevel" aria-label="How strong a model to ask on your plans, 1 to 5">
+        <option value="1">1, fastest</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5, strongest (can take 10 to 30 minutes)</option></select></label>
+      <button type="button" class="linklike" id="accountButton"></button></div>
+
+    <div class="fineprint">Changes you ask for apply only to your copy of this page, kept in this browser. What you type
+      is saved to help improve the site and goes to AI models{{#if gateway}}, some of them free services that may keep it{{/if}}.</div>
+  </div>
+
+  <section class="rail is-closed" id="rail" aria-label="right panel">
+    <div class="rail__bar">Conversation</div>
+    <div class="rail__body" id="railBody">
+      <p class="rail__empty" id="railEmpty">Answers to what you type below appear here.</p>
+      <div id="messagesContainer" aria-live="polite"></div>
+      <div id="typingIndicator" class="transcript-entry" hidden>
+        <div class="transcript-role">{{words.speaker}}</div>
+        <div class="transcript-text typing" id="typingText"></div>
+        <ul class="steps" id="agentSteps" hidden></ul>
+        <div class="transcript-actions" id="stopPlansLine" hidden><button type="button" class="linklike" id="stopPlans">Stop waiting</button></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="strip strip--b" id="stripB"></div>
+  <div class="strip strip--r is-closed" id="stripR"></div>
+  <div class="tabs">
+    <button type="button" class="tab" id="tabB" aria-controls="dock">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg>
+    </button>
+    <button type="button" class="tab" id="tabR" aria-controls="rail">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg>
+    </button>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const root = document.documentElement;
+    const chatForm = $('chatForm'), chatInput = $('chatInput'), chatSubmit = $('chatSubmit');
+    let state = wikiware.state;
+    let drawnVersion = -1;   // the conversation as last drawn
+
+    /* ── The two panels' arrows: a click closes or opens the panel, a drag (on
+       the arrow or the panel's edge) sets its size, and a panel dragged to nothing is closed. Until
+       it is dragged, the bottom panel is as tall as what it holds, and the right one takes 30% of
+       the window, 200 to 400 pixels; on a narrow screen, all of it. ── */
+    const panels = (() => {
+      const CLOSED_BELOW = 16, DRAG_FROM = 4;
+      const $id = (id) => document.getElementById(id);
+      const narrow = window.matchMedia('(max-width: 767px)');
+      const sides = {
+        B: { el: $id('dock'), tab: $id('tabB'), strip: $id('stripB'), name: 'bottom', open: true, size: null, shut: 'm6 9 6 6 6-6', show: 'm18 15-6-6-6 6' },
+        R: { el: $id('rail'), tab: $id('tabR'), strip: $id('stripR'), name: 'right', open: false, size: null, shut: 'm9 18 6-6-6-6', show: 'm15 18-6-6 6-6' },
+      };
+      let drag = null;
+      const before = wikiware.held.panels || {};
+      for (const [key, was] of Object.entries(before)) if (sides[key]) Object.assign(sides[key], was);
+
+      const extent = (key) => (key === 'B' ? window.innerHeight : window.innerWidth);
+      function sizeOf(key) {
+        const side = sides[key];
+        if (!side.open) return 0;
+        if (key === 'B') return side.el.offsetHeight;
+        if (side.size !== null) return Math.min(side.size, extent('R'));
+        return narrow.matches ? extent('R') : Math.min(Math.max(Math.round(extent('R') * 0.3), 200), 400);
+      }
+      function place() {
+        // The right panel first: the bottom one's height depends on the width it is left.
+        document.documentElement.style.setProperty('--rail-width', `${sizeOf('R')}px`);
+        document.documentElement.style.setProperty('--dock-height', `${sizeOf('B')}px`);
+      }
+      function show() {
+        for (const side of Object.values(sides)) {
+          side.el.classList.toggle('is-closed', !side.open);
+          side.strip.classList.toggle('is-closed', !side.open);
+          side.tab.setAttribute('aria-label', `${side.open ? 'close' : 'open'} ${side.name} panel`);
+          side.tab.setAttribute('aria-expanded', String(side.open));
+          side.tab.querySelector('path').setAttribute('d', side.open ? side.shut : side.show);
+        }
+        if (sides.R.open) sides.R.tab.classList.remove('has-news');
+        sides.B.el.style.height = sides.B.size === null ? '' : `${Math.min(sides.B.size, extent('B'))}px`;
+        place();
+        wikiware.hold('panels', { B: { open: sides.B.open, size: sides.B.size }, R: { open: sides.R.open, size: sides.R.size } });
+      }
+      function set(key, open) { sides[key].open = open; show(); }
+
+      /* The page is a sandboxed frame of its own, and a drag that crosses it would be handed to it.
+         So it lets the pointer through from the moment the pointer is on a handle to the end of the drag. */
+      const shield = (on) => { $id('site').style.pointerEvents = on ? 'none' : ''; };
+      const at = (key, e) => (key === 'B' ? e.clientY : e.clientX);
+
+      function start(key, e) {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        shield(true);
+        drag = { key, id: e.pointerId, from: at(key, e), size: sizeOf(key), before: sides[key].size, moved: false, tab: e.currentTarget === sides[key].tab };
+      }
+      function move(e) {
+        if (!drag || drag.id !== e.pointerId) return;
+        const by = drag.from - at(drag.key, e);
+        if (!drag.moved && Math.abs(by) < DRAG_FROM) return;
+        drag.moved = true;
+        const side = sides[drag.key];
+        side.size = Math.min(Math.max(drag.size + by, 0), extent(drag.key));
+        side.open = side.size > 0;
+        show();
+      }
+      function end(e, clicked) {
+        if (!drag || (e && drag.id !== e.pointerId)) return;
+        const was = drag, side = sides[was.key];
+        drag = null;
+        shield(false);
+        if (!was.moved) { if (clicked && was.tab) set(was.key, !side.open); return; }
+        if (side.size < CLOSED_BELOW) { side.open = false; side.size = was.before; }
+        show();
+      }
+      for (const [key, side] of Object.entries(sides)) {
+        for (const el of [side.tab, side.strip]) {
+          el.addEventListener('pointerenter', () => shield(true));
+          el.addEventListener('pointerleave', () => { if (!drag) shield(false); });
+          el.addEventListener('pointerdown', (e) => start(key, e));
+          el.addEventListener('pointermove', move);
+          el.addEventListener('pointerup', (e) => end(e, true));
+          el.addEventListener('pointercancel', (e) => end(e, false));
+        }
+        side.tab.addEventListener('click', (e) => { if (e.detail === 0) set(key, !side.open); }); // Enter or Space
+      }
+      window.addEventListener('blur', () => end(null, false));
+      window.addEventListener('resize', show);
+      new ResizeObserver(place).observe(sides.B.el);
+      show();
+
+      return {
+        /** A request was sent: its answer comes on the right. */
+        openConversation() { set('R', true); },
+        /** The answer is in. A change is seen on the page itself, which a narrow screen's conversation covers. */
+        answered(changedPage) {
+          if (changedPage && narrow.matches) set('R', false);
+          if (!sides.R.open) sides.R.tab.classList.add('has-news');
+        },
+        /** The site has something to say that nobody asked for: shown, unless that would cover the page. */
+        notice() {
+          if (!narrow.matches) set('R', true);
+          else if (!sides.R.open) sides.R.tab.classList.add('has-news');
+        },
+        /** The box no longer fits a bottom panel dragged short: back to the height it needs. */
+        fit() {
+          const { el } = sides.B;
+          if (sides.B.size !== null && el.scrollHeight > el.clientHeight + 1) { sides.B.size = null; show(); }
+        },
+      };
+    })();
+
+
+    function escapeHtml(unsafe) {
+      return String(unsafe || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    /* ── The conversation ── */
+    function openedWords(opened) {
+      const link = (o) => `<a href="${escapeHtml(o.href)}" target="_blank" rel="noopener">${escapeHtml(o.name)}</a>`;
+      const docs = opened.filter((o) => !o.code && !o.pictures), code = opened.filter((o) => o.code), found = opened.filter((o) => o.pictures);
+      return [docs.length ? `library ${docs.length === 1 ? 'document' : 'documents'} ${docs.map(link).join(', ')}` : '',
+        code.length ? `this site\u2019s own code: ${code.map(link).join(', ')}` : '',
+        found.length ? `a search for pictures of ${found.map(link).join(', ')}` : ''].filter(Boolean).join(' and ');
+    }
+
+    /** One message as HTML. `html` comes from the core, already cleaned of anything but plain formatting. */
+    function messageHtml(msg) {
+      const isUser = msg.role === 'user';
+      const files = isUser && msg.files.length ? `<br><span class="typing">Attached: ${msg.files.map(escapeHtml).join(', ')}</span>` : '';
+      let actions = '';
+      if (msg.by) {
+        const opened = openedWords(msg.opened);
+        actions = `<div class="transcript-actions"><span class="typing">Answered by ${escapeHtml(msg.by)}${opened ? ', after opening ' + opened : ''}.</span></div>`;
+      }
+      if (msg.patchId) {
+        actions = msg.live
+          ? `<div class="transcript-actions">
+               <button type="button" class="linklike" data-see="1">See what changed</button>
+               <button type="button" class="linklike" data-undo="${escapeHtml(msg.patchId)}">Undo</button>
+             </div>`
+          : '<div class="transcript-actions"><span class="typing">Undone</span></div>';
+      }
+      return `
+        <div class="transcript-entry ${isUser ? 'user' : 'assistant'} ${msg.kind === 'error' ? 'is-error' : ''}">
+          <div class="transcript-role">${isUser ? 'You' : {{json words.speaker}}}</div>
+          <div class="transcript-text">${msg.html}${files}</div>
+          ${actions}
+        </div>`;
+    }
+
+    function drawMessages() {
+      $('railEmpty').hidden = state.messages.length > 0;
+      $('messagesContainer').innerHTML = state.messages.map(messageHtml).join('');
+      setTimeout(() => { panels.fit(); $('railBody').scrollTop = $('railBody').scrollHeight; }, 30);
+    }
+
+    /** What is happening while an answer is on its way: a line, and an agent's steps under it. */
+    function drawProgress() {
+      const p = state.progress;
+      $('typingIndicator').hidden = !p;
+      if (!p) return;
+      if ($('typingText').textContent !== p.text) $('typingText').textContent = p.text;
+      $('agentSteps').hidden = !p.steps.length;
+      if ($('agentSteps').childElementCount !== p.steps.length || $('agentSteps').textContent !== p.steps.join('')) {
+        $('agentSteps').replaceChildren(...p.steps.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+      }
+      $('stopPlansLine').hidden = !p.stop;
+      $('stopPlans').disabled = p.stop === 'stopping';
+    }
+
+    /* ── The box: files, length, the account line ── */
+    function drawFiles() {
+      const { on, files, note } = state.attach;
+      $('attachButton').hidden = !on;
+      $('attachButton').disabled = state.loading;
+      $('attachList').innerHTML = files.map((f) => {
+        const word = f.failed ? 'failed' : f.uploaded ? 'uploaded' : f.progress != null ? `${Math.floor(f.progress * 100)}%` : '';
+        const bar = f.progress != null && !f.uploaded && !f.failed ? `<span class="chat-form__file-bar" style="width:${Math.round(f.progress * 100)}%"></span>` : '';
+        return `<span class="chat-form__file" title="${escapeHtml(f.name)} \u00b7 ${Math.ceil(f.size / 1024)} KB">${bar}` +
+          `<span class="chat-form__file-name">${escapeHtml(f.name)}</span>` +
+          (word ? `<span class="chat-form__file-state${f.failed ? ' is-failed' : ''}">${word}</span>` : '') +
+          `<button type="button" data-remove="${f.id}" aria-label="Remove ${escapeHtml(f.name)}"${state.loading ? ' disabled' : ''}>\u00d7</button></span>`;
+      }).join('');
+      $('attachNote').textContent = note;
+      $('attachNote').hidden = !note;
+    }
+
+    function drawAccount() {
+      const { text, button, busy, plans } = state.account;
+      $('account').hidden = !text;
+      $('accountText').textContent = text;
+      $('accountButton').textContent = button;
+      $('accountButton').disabled = busy;
+      $('plansLevelBox').hidden = !plans.on;
+      $('plansLevel').value = String(plans.level);
+    }
+
+    /** The height of the text, whether it can be sent, and its length once it nears the most that can be sent. */
+    function drawInput() {
+      chatInput.style.height = 'auto';
+      chatInput.style.height = Math.min(chatInput.scrollHeight, 132) + 'px';
+      chatSubmit.disabled = !chatInput.value.trim() || state.loading || !state.ready;
+      const len = chatInput.value.length, most = state.mostChars;
+      $('charCount').textContent = `${len.toLocaleString('en-US')}/${most.toLocaleString('en-US')}`;
+      $('charCount').style.display = len > most * 0.8 ? 'block' : 'none';
+    }
+
+    function draw(next) {
+      state = next;
+      root.setAttribute('data-theme', state.theme);
+      $('chips').hidden = !state.suggest;
+      if (state.version !== drawnVersion) { drawnVersion = state.version; drawMessages(); }
+      drawProgress();
+      drawFiles();
+      drawAccount();
+      drawInput();
+    }
+
+    /* ── What the visitor does ── */
+    async function sendPrompt(text) {
+      if (!text.trim() || state.loading || !state.ready) return false;
+      return wikiware.send(text.trim());
+    }
+
+    chatForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      // The words stay in the box until the core has taken them.
+      if (!(await sendPrompt(chatInput.value))) return;
+      chatInput.value = '';
+      wikiware.hold('draft', '');
+      drawInput();
+    });
+    // Enter sends; Shift+Enter starts a new line.
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      chatForm.requestSubmit();
+    });
+    chatInput.addEventListener('input', () => { wikiware.hold('draft', chatInput.value); drawInput(); });
+    $('chips').addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') sendPrompt(e.target.textContent); });
+
+    $('attachButton').addEventListener('click', () => $('attachInput').click());
+    $('attachInput').addEventListener('change', (e) => { wikiware.attach(e.target.files); e.target.value = ''; });
+    $('attachList').addEventListener('click', (e) => { const id = Number(e.target.dataset.remove); if (id) wikiware.detach(id); });
+    chatInput.addEventListener('paste', (e) => {
+      const files = (e.clipboardData && e.clipboardData.files) || [];
+      if (state.attach.on && files.length) { e.preventDefault(); wikiware.attach(files); }
+    });
+    chatForm.addEventListener('dragover', (e) => { if (state.attach.on) { e.preventDefault(); chatForm.classList.add('is-dropping'); } });
+    chatForm.addEventListener('dragleave', () => chatForm.classList.remove('is-dropping'));
+    chatForm.addEventListener('drop', (e) => {
+      chatForm.classList.remove('is-dropping');
+      if (!state.attach.on) return;
+      e.preventDefault();
+      wikiware.attach((e.dataTransfer && e.dataTransfer.files) || []);
+    });
+
+    $('messagesContainer').addEventListener('click', (e) => {
+      if (e.target.dataset.see) wikiware.changes();
+      if (e.target.dataset.undo) wikiware.undo(e.target.dataset.undo);
+    });
+    $('stopPlans').addEventListener('click', () => wikiware.stop());
+    $('accountButton').addEventListener('click', () => wikiware.account());
+    $('plansLevel').addEventListener('change', (e) => wikiware.level(Number(e.target.value)));
+
+    wikiware.on('sent', () => panels.openConversation());
+    wikiware.on('answered', ({ changedPage }) => { panels.answered(changedPage); chatInput.focus(); });
+    wikiware.on('notice', () => panels.notice());
+
+    /* ── Start: the words that were in the box, then everything as the core has it ── */
+    chatInput.value = wikiware.held.draft || '';
+    wikiware.onState(draw);
+    window.addEventListener('resize', drawInput);   // the hint can take two lines where the box is narrow
+  </script>
+</body>
+
+</html>

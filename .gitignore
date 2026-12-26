@@ -1,0 +1,23 @@
+node_modules/
+.env
+*.local
+.firebase/
+.firebaserc
+firebase-debug*.log
+.DS_Store
+
+# Made from the Google Doc by functions/update_cv.js
+frontend/public/cv.html
+frontend/public/cv.pdf
+
+# Made by the build
+frontend/public/site.html
+frontend/public/chat.html
+frontend/public/box.html
+frontend/public/frame.html
+frontend/public/frame-closed.html
+frontend/public/shared.html
+frontend/public/marked.min.js
+frontend/public/library/index.json
+frontend/public/source/
+functions/wikiware/sample/site/

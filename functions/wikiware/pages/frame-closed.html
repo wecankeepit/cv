@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Where the page is shown, inside the box. It loads empty, asks the box for the page, and becomes it. It has an
+     address of its own so that it keeps its own rules: no network, and only the published page's own pictures. Used while
+     the box has code of its own, which could otherwise put what a visitor types into a picture's address.
+     It works only in a sandboxed frame, where it has no part in this site's address, storage or cookies. -->
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src {{pictures}} data: blob:; media-src {{pictures}} data: blob:; form-action 'none'; webrtc 'block'" />
+  <script>
+    if (window.origin === 'null' && parent !== window) {
+      window.addEventListener('message', function take(e) {
+        if (e.source !== parent || !e.data || e.data.wikiware !== 1 || e.data.type !== 'page' || typeof e.data.html !== 'string') return;
+        window.removeEventListener('message', take);
+        document.open();
+        document.write(e.data.html);
+        document.close();
+      });
+      parent.postMessage({ wikiware: 1, type: 'want-page' }, '*');
+    }
+  </script>
+</head>
+<body></body>
+</html>

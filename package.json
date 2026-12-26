@@ -1,0 +1,18 @@
+{
+  "name": "cv",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A CV kept in a Google Doc, published as a web page",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "setup": "npm --prefix functions install",
+    "update": "node functions/update_cv.js",
+    "build": "npm run update && node frontend/build-site.mjs && node functions/wikiware/build.mjs",
+    "dev": "npm run update && node frontend/build-site.mjs && node functions/wikiware/dev.js",
+    "pdf": "node functions/update_cv.js --pdf",
+    "test": "node --test functions/update_cv.test.js frontend/mark-sections.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

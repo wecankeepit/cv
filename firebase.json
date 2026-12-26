@@ -1,0 +1,21 @@
+{
+  "hosting": {
+    "public": "frontend/public",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      { "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+      {
+        "source": "/frame*.html",
+        "headers": [{ "key": "Content-Security-Policy", "value": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox" }]
+      }
+    ],
+    "rewrites": [
+      { "source": "/or/**", "function": { "functionId": "wikiware", "region": "us-central1" } },
+      { "source": "**", "destination": "/chat.html" }
+    ]
+  },
+  "firestore": { "rules": "firestore.rules" },
+  "functions": [
+    { "source": "functions", "codebase": "default", "ignore": ["node_modules", ".git", "*.local", "*.test.js"] }
+  ]
+}

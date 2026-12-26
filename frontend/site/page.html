@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<!--
+  This is the published page: everything a visitor sees above the box.
+  It is the open surface of the site. A visitor's requests are applied as
+  patches on top of this file, in their own private copy.
+  build-site.mjs inserts the CV (exported from the Google Doc) at the CV marker.
+-->
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Curriculum vitae</title>
+  <style>
+    :root {
+      /* Google Docs Pub matching text */
+      --bg-primary: #ffffff;
+      --text-primary: #000000;
+      --text-secondary: #666666;
+      --link-color: #1155cc;
+    }
+
+    :root[data-theme='dark'] {
+      --bg-primary: #121212;
+      --text-primary: #e0e0e0;
+      --text-secondary: #aaaaaa;
+      --link-color: #8ab4f8;
+    }
+
+    /* === Dark mode overrides for Google Doc inline styles === */
+    /* The CV has hardcoded background-color:#ffffff, color:#000000,
+       and border-color:#ffffff on dozens of classes. !important is required
+       to override inline style attributes. */
+    [data-theme='dark'] body {
+      background-color: #121212 !important;
+      color: #e0e0e0 !important;
+    }
+
+    [data-theme='dark'] .cv-document,
+    [data-theme='dark'] .cv-document .doc-content,
+    [data-theme='dark'] #contents {
+      background-color: #121212 !important;
+      color: #e0e0e0 !important;
+    }
+
+    [data-theme='dark'] .cv-document td,
+    [data-theme='dark'] .cv-document th {
+      background-color: #121212 !important;
+      border-color: #333 !important;
+      color: #e0e0e0 !important;
+    }
+
+    [data-theme='dark'] .cv-document p,
+    [data-theme='dark'] .cv-document span,
+    [data-theme='dark'] .cv-document li,
+    [data-theme='dark'] .cv-document h1,
+    [data-theme='dark'] .cv-document h2,
+    [data-theme='dark'] .cv-document h3 {
+      color: #e0e0e0 !important;
+    }
+
+    [data-theme='dark'] .cv-document a,
+    [data-theme='dark'] .cv-document a span {
+      color: #8ab4f8 !important;
+    }
+
+    [data-theme='dark'] .cv-document hr {
+      border-color: #444 !important;
+    }
+
+    [data-theme='dark'] .cv-document img {
+      filter: brightness(0.9);
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      /* Default font for Google docs is often Arial */
+      font-family: Arial, sans-serif;
+      transition: background-color 0.3s ease, color 0.3s ease;
+      line-height: 1.15;
+    }
+
+    a {
+      color: var(--link-color);
+      text-decoration: underline;
+    }
+
+    /* Three small letters are hard to hit with a finger: the link takes more room than it shows. */
+    @media (pointer: coarse) {
+      a[href$='cv.pdf'] {
+        display: inline-block;
+        padding: 10px 14px;
+        margin: -10px -14px;
+        position: relative;
+      }
+    }
+
+    .theme-toggle {
+      position: fixed;
+      top: 10px;
+      right: 15px;
+      background: none;
+      border: 1px solid var(--text-secondary);
+      color: var(--text-secondary);
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      z-index: 100;
+      transition: all 0.2s;
+    }
+
+    .theme-toggle:hover {
+      border-color: var(--text-primary);
+      color: var(--text-primary);
+    }
+
+    .main-content {
+      max-width: 816px;
+      /* Standard 8.5inch doc width equivalent */
+      width: 100%;
+      margin: 0 auto;
+      padding: 3rem 4rem 190px;
+      /* Top/side padding mimicking doc margins, bottom padding for the box */
+      box-sizing: border-box;
+    }
+
+    /* Override any weird margins from the raw HTML to align properly */
+    .cv-document {
+      font-size: 11pt;
+      line-height: 1.15;
+    }
+
+    .cv-document p {
+      margin: 0;
+      padding: 0;
+      line-height: 1.15;
+    }
+
+    .cv-document table {
+      width: 100%;
+      border-collapse: collapse;
+      border-spacing: 0;
+    }
+
+    .cv-document td {
+      padding: 5pt;
+      vertical-align: top;
+    }
+
+    /* Responsive mobile padding */
+    @media (max-width: 600px) {
+      .main-content {
+        padding: 3rem 1rem 170px;
+      }
+
+      /* Some published Docs bring their paper margins along, an inch on each side: more than half of a phone. */
+      .cv-document .doc-content {
+        padding: 0 !important;
+      }
+
+      .cv-document td {
+        padding: 5pt 2pt;
+      }
+
+      /* A web address may break anywhere, so that no table is wider than the screen. The build marks what holds
+         one (mark-sections.mjs); on every cell this would split ordinary words too. */
+      .cv-document [data-long] {
+        overflow-wrap: anywhere;
+      }
+
+      /* It stays at the top of the page: over a narrow column it would cover the text. */
+      .theme-toggle {
+        position: absolute;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <button id="themeToggle" class="theme-toggle">Theme: Auto</button>
+
+  <main class="main-content">
+    <div class="cv-document" id="cvContainer">
+<!--CV-->
+    </div>
+  </main>
+
+  <script>
+    /* Google's export starts a new link wherever the style changes, so one title can be several links in a row.
+       Neighbours that lead to the same place become one link: one press of Tab, one target. Each part keeps its style. */
+    (function () {
+      function linkIn(el) {
+        var only = el && el.nodeName === 'SPAN' && el.childNodes.length === 1 && el.firstChild;
+        return only && only.nodeName === 'A' && only.getAttribute('href') && only.textContent.trim() ? only : null;
+      }
+      Array.from(document.querySelectorAll('#cvContainer span')).forEach(function (first) {
+        var link = linkIn(first), parts = [first], next, other;
+        if (!link) return;
+        while ((next = parts[parts.length - 1].nextSibling) && (other = linkIn(next)) &&
+          other.getAttribute('href') === link.getAttribute('href') && other.className === link.className) parts.push(next);
+        if (parts.length < 2) return;
+        var whole = link.cloneNode(false);
+        first.parentNode.insertBefore(whole, first);
+        parts.forEach(function (part) {
+          var piece = part.firstChild;
+          while (piece.firstChild) part.insertBefore(piece.firstChild, piece);
+          part.removeChild(piece);
+          whole.appendChild(part);
+        });
+      });
+    })();
+  </script>
+
+  <script>
+    /* Theme: auto follows the visitor's system setting. */
+    (function () {
+      var root = document.documentElement;
+      var themeBtn = document.getElementById('themeToggle');
+      var themeMode = (window.__wwState && window.__wwState.themeMode) || 'auto';
+
+      function applyTheme() {
+        var dark = themeMode === 'auto'
+          ? window.matchMedia('(prefers-color-scheme: dark)').matches
+          : themeMode === 'dark';
+        root.setAttribute('data-theme', dark ? 'dark' : 'light');
+        root.setAttribute('data-theme-mode', themeMode);
+        if (themeBtn) themeBtn.innerText = 'Theme: ' + themeMode.charAt(0).toUpperCase() + themeMode.slice(1);
+      }
+
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          themeMode = themeMode === 'auto' ? 'light' : themeMode === 'light' ? 'dark' : 'auto';
+          applyTheme();
+        });
+      }
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+        if (themeMode === 'auto') applyTheme();
+      });
+      applyTheme();
+    })();
+  </script>
+</body>
+
+</html>

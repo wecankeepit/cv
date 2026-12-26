@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<!-- The sample page. Maren Quillfeather, her kites and the places here are invented. -->
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maren Quillfeather, kite maker</title>
+  <style>
+    :root { --paper: #fbfaf6; --ink: #1f2430; --soft: #5d6472; --accent: #0b6e69; --line: #dcd8cc; }
+    html[data-theme='dark'] { --paper: #14171c; --ink: #e8e6df; --soft: #a3a9b5; --accent: #6fd0c8; --line: #333943; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 Georgia, 'Times New Roman', serif; }
+    .page { max-width: 720px; margin: 0 auto; padding: 56px 24px 96px; }
+    h1 { margin: 0; font-size: 2.3rem; line-height: 1.15; }
+    h2 { margin: 2.4rem 0 .6rem; font-size: 1.25rem; color: var(--accent); }
+    .lead { margin: .4rem 0 0; color: var(--soft); font-size: 1.1rem; }
+    .about { margin: 1.6rem 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; font: 15px/1.5 Arial, sans-serif; }
+    .about p { margin: 0 0 .5rem; }
+    .about p:last-child { margin: 0; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { font: 600 13px/1.4 Arial, sans-serif; color: var(--soft); }
+    .theme { position: fixed; top: 12px; right: 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); font: 13px Arial, sans-serif; cursor: pointer; }
+    @media (max-width: 560px) { .page { padding: 48px 16px 80px; } td:nth-child(3), th:nth-child(3) { display: none; } }
+  </style>
+</head>
+
+<body>
+  <button type="button" class="theme" id="theme">Theme</button>
+  <main class="page">
+    <h1>Maren Quillfeather</h1>
+    <p class="lead">Maker of kites, large and small, in the harbour town of Saltmere.</p>
+
+    <div class="about">
+      <p><strong>This is a sample.</strong> Maren and everything about her are invented. The page shows what wikiware does: ask it a
+        question, or tell it how to change, in the box around it.</p>
+      <p><strong>You need an OpenRouter account to use the box.</strong> This page has no AI of its own. Sign in to OpenRouter
+        below, and your questions and changes run on your account, at your cost. Your changes are kept in this browser, and only you see them.</p>
+    </div>
+
+    <h2>About</h2>
+    <p>Maren learned to sew sails before she learned to fly anything with them. She has made kites since 2009, first from
+      worn-out spinnakers and now mostly from paper and split bamboo. She works alone, and teaches four weekends a year.</p>
+
+    <h2>Kites and other work</h2>
+    <table>
+      <thead><tr><th>Year</th><th>Name</th><th>Kind</th><th>Note</th></tr></thead>
+      <tbody>
+        <tr><td>2024 to now</td><td>Lantern Row</td><td>Box kite</td><td>Nine linked cells, lit from inside for night flying.</td></tr>
+        <tr><td>2022</td><td>The Slow Heron</td><td>Bird kite</td><td>Wings that beat once every four seconds in a light wind.</td></tr>
+        <tr><td>2019 to 2021</td><td>Harbour Weather Kite</td><td>Box kite</td><td>Carried a thermometer 300 metres up for the Saltmere school.</td></tr>
+        <tr><td>2016</td><td>Paper Tide</td><td>Kite train</td><td>Forty small diamonds on one line, each painted by a neighbour.</td></tr>
+        <tr><td>2009</td><td>First Spinnaker</td><td>Delta</td><td>Cut from a torn sail. It still flies.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Workshops</h2>
+    <ul>
+      <li>A Kite in a Morning, for children and whoever brought them</li>
+      <li>Splitting Bamboo, two days, six people at most</li>
+      <li>Night Flying, in October, weather allowing</li>
+    </ul>
+
+    <h2>Tools and materials</h2>
+    <p>Mulberry paper, bamboo, silk line, a sailmaker's palm, and a sewing machine older than she is.</p>
+  </main>
+
+  <script>
+    /* Theme: follows the visitor's system until the button is used. */
+    (function () {
+      var root = document.documentElement, dark = window.matchMedia('(prefers-color-scheme: dark)');
+      var mode = (window.__wwState && window.__wwState.themeMode) || 'auto';
+      function draw() {
+        root.setAttribute('data-theme', (mode === 'auto' ? dark.matches : mode === 'dark') ? 'dark' : 'light');
+        root.setAttribute('data-theme-mode', mode);
+        document.getElementById('theme').textContent = 'Theme: ' + mode;
+      }
+      document.getElementById('theme').addEventListener('click', function () {
+        mode = mode === 'auto' ? 'light' : mode === 'light' ? 'dark' : 'auto';
+        draw();
+      });
+      dark.addEventListener('change', draw);
+      draw();
+    })();
+  </script>
+</body>
+
+</html>

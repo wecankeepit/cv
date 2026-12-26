@@ -1,0 +1,1113 @@
+[
+  {
+    "id": "a001",
+    "date": "2025-08-20",
+    "subject": "human",
+    "text": "The human keeps their curriculum vitae as an online document full of links to their work, because they would rather show than tell. Links go stale, though. They ask whether something already exists that finds the broken ones and puts them right, so that nobody has to build it twice.",
+    "about": [
+      {
+        "part": "link-checker"
+      }
+    ]
+  },
+  {
+    "id": "a002",
+    "date": "2025-08-31",
+    "subject": "human",
+    "text": "An address of the human’s own leads to this document, but a search engine doesn’t list it. They ask why, and how it can be made to.",
+    "about": [
+      {
+        "part": "page-build"
+      }
+    ]
+  },
+  {
+    "id": "a003",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "The human starts a project with two aims. The first is a tool inside the document that goes through every link, so that they can repair the broken ones. The second is that their address should show the page that visitors see now, with one addition: a box in which anybody can talk with an AI model about them.",
+    "about": [
+      {
+        "part": "page-build"
+      },
+      {
+        "part": "link-checker"
+      },
+      {
+        "part": "library"
+      },
+      {
+        "part": "prompt-box"
+      },
+      {
+        "project": true
+      }
+    ]
+  },
+  {
+    "id": "a004",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "For such conversations the model should have the full text behind the page. Every row with a link is to be covered by one file: the public document that it links to, or a file found elsewhere, or, failing both, a printout of the web page together with the pages that it leads to. All of these are bound into one volume, the latest first.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a005",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "The check should mark the links that are broken and also those that lead somewhere else than before. The volume should be put together online, so that it stays in step with the document. A hidden sign in the document could say how far to follow each link. For turning web pages into files, it would be better to build on something that exists than to start from nothing.",
+    "about": [
+      {
+        "part": "link-checker"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a006",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "They install the checker, can’t find it in their document at first, and offer to show the assistant the whole source. They also want a way to clear the highlights again.",
+    "about": [
+      {
+        "part": "link-checker"
+      }
+    ]
+  },
+  {
+    "id": "a007",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "One link is reported as broken although it works.",
+    "about": [
+      {
+        "part": "link-checker"
+      }
+    ]
+  },
+  {
+    "id": "a008",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "They sign in where the assistant can’t, and pass on the errors that they see. They would rather that it put each version online by itself, and test there, since that is closer to real use.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a009",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "They ask whether the well-known service for printer-friendly pages can be used by a program, and find the page that describes how.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a010",
+    "date": "2026-02-22",
+    "approximate": true,
+    "subject": "human",
+    "text": "Only a few rows need the printing service, because the others already lead to a document. So why is every address being sent to it? Then the files can be merged and stored.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a011",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "When one conversation stalls, they carry the work over to a fresh one. They ask for a list of all the files with the number of pages in each, and the sum.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a012",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The volume must not grow beyond what the model can take in, so there has to be a lasting way of shrinking it. They propose one: divide the limit by the number of rows, leave every shorter document as it is, share what remains among the longer ones, and have only those condensed, as thoroughly as possible. First, however, there should be a folder that they can look through themselves, to see that it holds one file for each row.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a013",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The first stage has to work before the second is begun.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a014",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The files are to be numbered as the rows stand on the page, from top to bottom, so that each can easily be traced back to its place.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a015",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The printing service keeps failing when it is called from the server, while the same service works at once in the human’s own browser. They ask the assistant to give up its more and more remote workarounds and to do what they would do by hand: open each page in the browser, and print it. An earlier project of theirs shows that a browser can be steered in this way.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a016",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "Each file should also carry the words of its link in its name. In the document, a second tool should highlight the rows that don’t yet lead to a file.",
+    "about": [
+      {
+        "part": "link-checker"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a017",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "They find a dead page that the check has missed, and ask for the links that need a person’s eye to be highlighted. A long run of links that are supposedly broken makes them suspect that the site was asked too often. The test should run in a private window, as a stranger would see the page.",
+    "about": [
+      {
+        "part": "link-checker"
+      }
+    ]
+  },
+  {
+    "id": "a018",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "Some rows need two documents bound together, the page from a public database and the summary that belongs to it.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a019",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The rows about their own software say too little, because the only explanations sit behind small question marks in those programs. After several attempts to extract these texts, they ask the assistant to read the code instead, and to write a full description from it.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a020",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "They are surprised by how many pages there are. One long document is cut by hand, since its outline says enough, and the twenty-one longest are to be condensed to about ten pages each. They want to see one result before the rest are done. The full versions stay in one folder and the shortened collection goes into another.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a021",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "Meanwhile the human thinks about the page itself. The document should be mirrored on the web, and the printable version, which they have always made by hand, should come out of the same process. Its bullets become running numbers, no heading is separated from what follows it, and from the second page on there is a line with the date and the page number.",
+    "about": [
+      {
+        "part": "page-build"
+      },
+      {
+        "part": "pdf"
+      }
+    ]
+  },
+  {
+    "id": "a022",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The first attempts are on the right track, but the numbers don’t count up, then stand in the wrong place, and then are bold. The published version of the document is to be the source, first for the web page and then, from that, for the printable file.",
+    "about": [
+      {
+        "part": "page-build"
+      },
+      {
+        "part": "pdf"
+      }
+    ]
+  },
+  {
+    "id": "a023",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "With the material ready, the conversation can be added. It has to look good on a computer and on a phone. They imagine a box at the bottom, with questions and answers appearing at the end of the page, and suggest building it on their own computer before it goes online.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a024",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The human wants the page to follow the visitor’s own light or dark setting by itself, with one simple control to change it.",
+    "about": [
+      {
+        "part": "theme-button"
+      }
+    ]
+  },
+  {
+    "id": "a025",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "Nothing about it should seem inserted. Apart from the box and the control for light and dark, everything should look as the document always has, and the conversation should read almost like its continuation, instead of two creatures joined into one.",
+    "about": [
+      {
+        "part": "page-build"
+      },
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a026",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The human wants the answers to come from the strongest model.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a027",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "The model refuses the volume. Is it the size? They try a small file, ask how large an attachment may be, and wonder whether two halves would pass, or even all of the original files.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a028",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "They explain what the experiment is about. The page should hold the context of a whole working life, without a search that picks out fragments and without summaries, so that the conversation about it can be as intelligent as possible. If the originals fit, the shortened versions aren’t needed at all.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a029",
+    "date": "2026-02-23",
+    "approximate": true,
+    "subject": "human",
+    "text": "They have the full collection tested against the shortened one, then sixty bundles in place of more than a hundred files, then collections in which more and more of the longest documents are condensed. When everything still fails, they come from the other end: the ten shortest first, then twenty, until the error appears.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a030",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "They have all of this written up, so that another model can look at the problem afresh.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a031",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "What comes out of it is a different strategy. All of the text goes into one large file, in which marks stand where the pictures were, and the pictures go into a second one. Together these should give the model everything, and still leave room for the curriculum vitae to grow.",
+    "about": [
+      {
+        "part": "library"
+      },
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a032",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "The collection of pictures is full of rubbish at first. They want what a person would cut out who pages through each document: the few figures that mean something, and no stray lines or logos. Tables should become text. It is to be tried on one long document first, and there they find two real figures among seven pictures.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a033",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "They also ask how one can know that the documents were read well by a machine in the first place, and want a check for this.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a034",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "Has the whole process ever been tried on a single document? They have everything stopped until it works on one and then on another. Pictures that are obviously unimportant should be discarded by their size, before a model spends any effort on them.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a035",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "The curriculum vitae itself always comes first, and in the end as its own file. Two examples look wonderful, so ten more may follow, and then all of them. They want to see how the pictures were sorted, with counts.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a036",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "It takes long, and they ask whether it can go faster without losing what is done. Then they learn that only two pictures have come out of forty-seven documents, which can’t be right. They want to see the record of every decision, and no new run before the cause is found.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a037",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "The first real conversation works. But why does the page know nothing about one entry whose document it should have before it? The model should be able to search the web as well.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a038",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "Is everything sent again with each question, or is it kept ready somewhere? They are glad to have it kept, as long as the best model can still be used, and a normal amount of reasoning will do.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a039",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "They add up the sizes and find that the text is far above the limit, so how can it be working? The shortened versions from before now become useful. They are swapped in, the longest documents first, until everything fits and as much as possible is still in its original words. The gallery of pictures is split into smaller files.",
+    "about": [
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a040",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "In use, the conversation is too slow. They exchange the strongest model for a faster one, the newest of its kind and not the old one that the assistant has chosen.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a041",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "They test it themselves, against the real database and not a copy, and report the errors that remain.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a042",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "What the visitor writes should stand on the right, and the answers should be properly formatted.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a043",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "The model is told for whom it speaks and to whom. It should answer truthfully, and still show the work at its best. Nothing else is to be changed.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a044",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "Where it can, it should refer to the addresses that stand in the curriculum vitae.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a045",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "There is too much space between the lines. The original is made of tables with invisible borders, and it should be easy to match, so they put the two addresses side by side and ask what the difficulty is.",
+    "about": [
+      {
+        "part": "page-build"
+      }
+    ]
+  },
+  {
+    "id": "a046",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "Dark mode doesn’t work anywhere, and once it does, the answers are still black on black.",
+    "about": [
+      {
+        "part": "theme-button"
+      }
+    ]
+  },
+  {
+    "id": "a047",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "The answers get more ordinary spacing than the page, so that they are easier to read. The box invites visitors to chat, and its button says that it sends. The page speaks of itself by its Latin name with the last letters turned into AI, a pun that is meant.",
+    "about": [
+      {
+        "part": "prompt-box"
+      },
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a048",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "One single script should renew the page and the printable version whenever the document changes, without disturbing the box or the control for light and dark. The words at the top of the page should lead to the printable version. A stray line break in one row is simply corrected in the document itself.",
+    "about": [
+      {
+        "part": "page-build"
+      },
+      {
+        "part": "pdf"
+      }
+    ]
+  },
+  {
+    "id": "a049",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "One question takes between thirty seconds and a minute. They don’t want any code yet, only to think about what matters most: the web search, the reasoning, the amount of material, or something else. Then they try it with search and reasoning turned off.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a050",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "The published site lags behind what they have just changed. Everything is to be done on the real site from now on, and the page with the conversation simply becomes the front page.",
+    "about": [
+      {
+        "part": "page-build"
+      }
+    ]
+  },
+  {
+    "id": "a051",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "Search has to stay on, because a recent report that the model doubted is true. If it is going to be slow with so much to read, it might as well be as intelligent as possible, so they go back to the strongest model.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a052",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "After sending, visitors see only the lower edge of the conversation, so the page should scroll by itself. While they wait, they should be told that it will take a while, in a way that is a little entertaining.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a053",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "In the end they return to the faster model. An answer should point to addresses that a visitor can open, and not to internal files that nobody else can see.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a054",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "A click on a link in the page should open its target directly in a new tab, and not by way of a search engine’s warning. This had been repaired once before, and now it should stay repaired.",
+    "about": [
+      {
+        "part": "page-build"
+      }
+    ]
+  },
+  {
+    "id": "a055",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "They have their own address lead to the new site, going step by step through the settings of two companies. Two forms of the address work at once, and the third takes longer.",
+    "about": [
+      {
+        "part": "page-build"
+      }
+    ]
+  },
+  {
+    "id": "a056",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "A poor answer makes them ask what the model really has before it. Only the longest twenty or thirty documents were supposed to be shortened, yet one of only two pages has been shortened as well. They ask whether this has happened to any others, and have the text built again from the full versions.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a057",
+    "date": "2026-02-24",
+    "approximate": true,
+    "subject": "human",
+    "text": "From one computer a simple greeting gets no reply, while it works from others. They ask for the server’s records to be read, choose all three of the proposed remedies, and in the end send the browser’s own error messages.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a058",
+    "date": "2026-02-27",
+    "approximate": true,
+    "subject": "human",
+    "text": "The uploaded material expires after some time. If somebody writes after that, it should be sent again by itself, so that the page can be used indefinitely.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a059",
+    "date": "2026-02-27",
+    "approximate": true,
+    "subject": "human",
+    "text": "They notice that a chatbot built in the same way keeps speaking of its files. The material should inform an answer, not limit it, and the model should also use what it knows and what it finds on the web.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a060",
+    "date": "2026-02-28",
+    "approximate": true,
+    "subject": "human",
+    "text": "Then the bill for the model turns out to be alarmingly high. The human has the stored material deleted and the storing removed altogether, asks about a refund, and wants a limit at which everything simply stops.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a061",
+    "date": "2026-03-03",
+    "approximate": true,
+    "subject": "human",
+    "text": "Afterwards every question ends in an error, and they have this repaired.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a062",
+    "date": "2026-03-12",
+    "approximate": true,
+    "subject": "human",
+    "text": "Six minutes is too long to wait for a first answer. The files should be kept in one place and renewed on a schedule, so that they are always ready.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      }
+    ]
+  },
+  {
+    "id": "a063",
+    "date": "2026-03-26",
+    "subject": "human",
+    "text": "They describe the page to another chatbot, and what they find interesting about it: everything that it links to is before the model whenever somebody asks. Could any collection be treated in this way, in many large pieces that are all asked at once, and has somebody thought of this before?",
+    "about": [
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a064",
+    "date": "2026-03-26",
+    "subject": "human",
+    "text": "They don’t want visitors to need an account, but neither do they want robots to use up a conversation that they pay for. Protection that was worked out for another of their sites is added here as well.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a065",
+    "date": "2026-12-21",
+    "subject": "human",
+    "text": "Much later, the human has a larger idea for the page. The difference between using a program and developing it should disappear. Every visit would go in both directions. Whoever comes might only look around, or might ask for changes and have the page built anew from its open code, as if on a branch of their own. These branches would be read regularly, and what is good in them would improve the page for the next visitors, without anybody having to maintain it.",
+    "about": [
+      {
+        "part": "changes"
+      },
+      {
+        "project": true
+      }
+    ]
+  },
+  {
+    "id": "a066",
+    "date": "2026-12-21",
+    "subject": "human",
+    "text": "They agree that not everything can be open to change. A short constitution and the agent that merges the changes stay fixed. This page is a good first test because it could hardly be simpler, and what it says can always be compared with the private document behind it.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a067",
+    "date": "2026-12-21",
+    "subject": "human",
+    "text": "Visitors who bring nothing get whichever free models are best at the time. Those who have an account with an AI service can use that.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a068",
+    "date": "2026-12-21",
+    "subject": "human",
+    "text": "If a visitor has the page say something insulting about its subject, that is fine. It just won’t become part of what others see the next day.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a069",
+    "date": "2026-12-21",
+    "subject": "human",
+    "text": "A changed page belongs at first only to the person who has changed it. Not everybody manages to install an application and set up a project, although it is easy, but anybody can open a page and type an idea into a box at the bottom.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a070",
+    "date": "2026-12-21",
+    "subject": "human",
+    "text": "The assistant compares this with existing applications, and they find the comparison a little dismissive. Who is to say that this isn’t the better way? The page would also show that its subject is creative, by how it works as much as by what it says.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a071",
+    "date": "2026-12-21",
+    "subject": "human",
+    "text": "The free models come by way of another project of theirs, up to a hundred requests a day. The human’s own plans can only be reached when they themselves have signed in.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a072",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "After their first two tests, they want to see what happened behind the scenes, and who paid for it.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a073",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "They no longer want any of their projects to charge them extra, however little, when they have already paid for plenty of AI. Who pays should follow from who wrote the words. The instructions behind the page, and the task of sorting what comes in, are the human’s own writing, and may use their plans. An answer to a visitor’s words belongs to the visitor, and has to come from the free models or from the visitor’s own account.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a074",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "How will the documents behind the page reach the model from now on? The first version put everything before it at once. An agent should instead fetch what it needs when it needs it, much as a programming agent finds the right piece of code. Short digests of the documents may help it to choose.",
+    "about": [
+      {
+        "part": "library"
+      },
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a075",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "So they suggest going through the current page link by link, preparing each source for this use, and correcting along the way any links that have died.",
+    "about": [
+      {
+        "part": "link-checker"
+      },
+      {
+        "part": "library"
+      }
+    ]
+  },
+  {
+    "id": "a076",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "The page shouldn’t grow an engine of its own. A model without tools is an outdated idea, and a visitor without an account should get a free model that comes together with its tools, as on the human’s site for several chatbots.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a077",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "The experience without an account should be as good as possible. Hardly anybody will come at first, and an idea shouldn’t be stunted for the sake of unlikely abuse. The order in which the free models are tried has to renew itself as better ones appear.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a078",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "The box should be the simplest possible version of the one on that other site. It takes attachments, searches the web without being told to, and offers no settings.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a079",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "It gets the same round arrow that opens and closes the panel at the bottom. On second thought there should be two panels, one below for writing and one at the right for the answers, so that the page between them stays clear, like a canvas.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a080",
+    "date": "2026-12-22",
+    "subject": "human",
+    "text": "They ask to be consulted as little as possible, and wonder why there are such long pauses between one test and the next. Limits that only hold up the work can be raised, so that every way of using the page works by midnight.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a081",
+    "date": "2026-12-23",
+    "subject": "human",
+    "text": "The assistant may test the page in their browser. The hint in the box is reworded, so that it invites visitors to ask anything or to change the page in their own words.",
+    "about": [
+      {
+        "part": "prompt-box"
+      }
+    ]
+  },
+  {
+    "id": "a082",
+    "date": "2026-12-24",
+    "subject": "human",
+    "text": "They compare an answer from their own plans with a free one, and want to know what has to be repaired so that both work the next time. People who use their own plans are not going to attack themselves, so precautions that would only make the answers worse should go, and the quicker of two routes should be the usual one. Keeping up with the newest models is the task of the other project, not of this page.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a083",
+    "date": "2026-12-24",
+    "subject": "human",
+    "text": "They compare the two again, and by the evening it works much better.",
+    "about": [
+      {
+        "part": "cost"
+      }
+    ]
+  },
+  {
+    "id": "a084",
+    "date": "2026-12-24",
+    "subject": "human",
+    "text": "They ask what exactly reaches the model when somebody presses send. All of the site’s code should be available to it at every turn. If opening a page is the same as taking a copy of its source, there is no longer a difference between the person who uses software and the person who writes it, and that is the heart of the idea.",
+    "about": [
+      {
+        "part": "conversation-panel"
+      },
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a085",
+    "date": "2026-12-24",
+    "subject": "human",
+    "text": "Should the box itself be open to change? They ask for the reasons behind the question and then agree: everything may be changed except a small fixed core.",
+    "about": [
+      {
+        "part": "prompt-box"
+      },
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a086",
+    "date": "2026-12-25",
+    "subject": "human",
+    "text": "Whatever visitors do with the page, from scrolling to long sessions of asking for changes, should flow back into regular improvements by itself, without the human having to oversee it.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a087",
+    "date": "2026-12-25",
+    "subject": "human",
+    "text": "A visit counts as a contribution even when nothing is typed. What people see and do shows what could be better, though most would never write it down. The human knows this from a visit to one of their own sites, where they saw the faults and left no word about them.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a088",
+    "date": "2026-12-25",
+    "subject": "human",
+    "text": "Four of their sites are to work in this way, and what lies under the surface should be the same in all of them.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  },
+  {
+    "id": "a089",
+    "date": "2026-12-26",
+    "subject": "human",
+    "text": "From now on, the agent that runs every day may merge its own checked improvements and publish them, without asking first.",
+    "about": [
+      {
+        "part": "changes"
+      }
+    ]
+  }
+]

@@ -1,0 +1,2167 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<!--
+  The core: the small part of the site that a visitor's changes cannot reach. It holds the sign-ins, sending a
+  prompt, saving changes, the list of them, and "Reset to published".
+
+  Everything else a visitor sees is theirs to change. The box (box.html: the prompt box, the conversation, the
+  arrows) runs in a sandboxed frame below this file's own bar, and the page (site.html) in a frame inside the
+  box. Each request comes back as a small patch to one or both, and a visitor's patches, kept in this browser only,
+  are their "branch". Neither frame can reach this file, its storage or the network: they send it messages, and it
+  decides. So a branch can break the box or the page, but never the way back.
+-->
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{title}}</title>
+  <!-- What a frame here may show: this site, and the gateway's sign-in if it has one. So changed code cannot carry words off by
+       sending its own frame to another address. -->
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'self'{{#if gateway}} https://{{gateway.web.authDomain}} https://apis.google.com https://accounts.google.com{{/if}}; object-src 'none'; base-uri 'none'" />
+  <script src="marked.min.js"></script>
+  <script src="visit.js"></script>
+  <script src="account.js"></script>
+  <script src="story.js"></script>
+  <style>
+    :root {
+      --bg-primary: #ffffff;
+      --text-primary: #000000;
+      --text-secondary: #666666;
+      --link-color: #1155cc;
+      --input-bg: rgba(255, 255, 255, 0.92);
+      --panel-bg: rgba(255, 255, 255, 0.97);
+      --input-border: #cccccc;
+      --code-bg: #f3f3f3;
+      --edge: #e2e8f0;
+      --edge-hover: #f1f5f9;
+      --edge-icon: #0b0f1a;
+    }
+
+    :root[data-theme='dark'] {
+      --bg-primary: #121212;
+      --text-primary: #e0e0e0;
+      --text-secondary: #aaaaaa;
+      --link-color: #8ab4f8;
+      --input-bg: rgba(30, 30, 30, 0.92);
+      --panel-bg: rgba(24, 24, 24, 0.97);
+      --input-border: #444444;
+      --code-bg: #2a2a2a;
+      --edge: #2e2e2e;
+      --edge-hover: #242424;
+      --edge-icon: #fafafa;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: Arial, sans-serif;
+      line-height: 1.15;
+    }
+
+    a {
+      color: var(--link-color);
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    #box {
+      position: fixed;
+      top: var(--bar-height, 0px);
+      left: 0;
+      width: calc(100% - var(--story-width, 0px));
+      height: calc(100% - var(--bar-height, 0px));
+      border: 0;
+      background: var(--bg-primary);
+    }
+
+    /* --- The core's own bar, above the box and outside its reach. Shown once there is something to go back from. --- */
+    .bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: var(--story-width, 0px);
+      box-sizing: border-box;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 16px;
+      padding: 7px 14px;
+      font-size: 0.85rem;
+      line-height: 1.4;
+      background: var(--panel-bg);
+      border-bottom: 1px solid var(--edge);
+      z-index: 2;
+    }
+
+    .bar strong {
+      margin-right: auto;
+    }
+
+    .bar__note {
+      flex-basis: 100%;
+      margin: 0;
+      color: var(--text-secondary);
+    }
+
+    .linklike {
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+      color: var(--link-color);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    /* --- "See changes" --- */
+    dialog.changes {
+      width: min(760px, 94vw);
+      max-height: 86vh;
+      padding: 0;
+      border: 1px solid var(--input-border);
+      border-radius: 10px;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+    }
+
+    dialog.changes::backdrop {
+      background: rgba(0, 0, 0, 0.45);
+    }
+
+    .changes__head,
+    .changes__foot {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 16px;
+      position: sticky;
+      background: var(--bg-primary);
+    }
+
+    .changes__head {
+      top: 0;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--input-border);
+    }
+
+    .changes__head h2 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    .changes__foot {
+      bottom: 0;
+      flex-wrap: wrap;
+      border-top: 1px solid var(--input-border);
+      font-size: 0.9rem;
+    }
+
+    .changes__body {
+      padding: 4px 16px 12px;
+    }
+
+    .share__new { display: flex; flex-wrap: wrap; gap: 8px; }
+    .share__new input { flex: 1; min-width: 180px; padding: 8px 10px; font: inherit; color: inherit; background: var(--bg-primary); border: 1px solid var(--input-border); border-radius: 6px; }
+    .share__button { padding: 8px 14px; font: inherit; cursor: pointer; color: inherit; background: none; border: 1px solid var(--input-border); border-radius: 6px; }
+    .share__link { padding: 12px 0; border-top: 1px solid var(--input-border); }
+    .share__link a { overflow-wrap: anywhere; }
+    .share__link .change__foot { display: flex; flex-wrap: wrap; gap: 14px; }
+
+    /* --- The sign-in window (account.js), in this page's colors --- */
+    wikiware-signin {
+      --signin-bg: var(--bg-primary);
+      --signin-ink: var(--text-primary);
+      --signin-soft: var(--text-secondary);
+      --signin-edge: var(--input-border);
+      --signin-hover: var(--edge-hover);
+    }
+
+    /* --- The story behind a part of the site (story.js), in this page's colors --- */
+    wikiware-story {
+      --story-bg: var(--bg-primary);
+      --story-ink: var(--text-primary);
+      --story-soft: var(--text-secondary);
+      --story-edge: var(--edge);
+      --story-link: var(--link-color);
+    }
+
+    .changes__intro {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    .change {
+      border-top: 1px solid var(--input-border);
+      padding: 12px 0;
+    }
+
+    .change:first-of-type {
+      border-top: none;
+    }
+
+    .change__ask {
+      font-weight: bold;
+      margin: 0 0 4px;
+    }
+
+    .change__reply {
+      margin: 0 0 8px;
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+      line-height: 1.4;
+    }
+
+    .change__label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+      margin: 8px 0 2px;
+    }
+
+    .change pre {
+      margin: 0;
+      padding: 8px 10px;
+      background: var(--code-bg);
+      border-radius: 6px;
+      font-size: 0.78rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .change pre.was {
+      text-decoration: line-through;
+      opacity: 0.7;
+      margin-bottom: 4px;
+    }
+
+    .change__skipped {
+      color: #b3261e;
+      font-size: 0.8rem;
+      margin-top: 4px;
+    }
+
+    .change__foot {
+      margin-top: 8px;
+      font-size: 0.85rem;
+    }
+
+  </style>
+</head>
+
+<body>
+  <div class="bar" id="bar" role="region" aria-label="your version" hidden>
+    <strong id="barLabel"></strong>
+    <button type="button" class="linklike" id="loadMine" hidden>Load my version</button>
+    <button type="button" class="linklike" id="seeChanges">See changes</button>
+{{#if shares}}
+    <button type="button" class="linklike" id="shareOpen" hidden>Share a link</button>
+{{/if}}
+    <button type="button" class="linklike" id="boxToggle" hidden></button>
+    <button type="button" class="linklike" id="undoLast">Undo last</button>
+    <button type="button" class="linklike" id="resetBranch">Reset to published</button>
+    <p class="bar__note" id="barNote" role="status" hidden><span id="barNoteText"></span>
+      <button type="button" class="linklike" id="barNoteButton" hidden></button></p>
+  </div>
+
+  <iframe id="box" title="The page and the box you change it with"></iframe>
+
+  <dialog class="changes" id="askDialog" aria-labelledby="askTitle">
+    <div class="changes__head"><h2 id="askTitle"></h2></div>
+    <div class="changes__body"><p id="askText"></p><div class="change"><pre id="askWhat"></pre></div></div>
+    <div class="changes__foot">
+      <button type="button" class="share__button" id="askYes"></button>
+      <button type="button" class="linklike" id="askNo">Not now</button>
+    </div>
+  </dialog>
+
+  <dialog class="changes" id="changesDialog">
+    <div class="changes__head">
+      <h2>Your version of this site</h2>
+      <button type="button" class="linklike" id="changesClose">Close</button>
+    </div>
+    <div class="changes__body" id="changesBody"></div>
+    <div class="changes__foot">
+      <button type="button" class="linklike" id="downloadBranch">Download my page</button>
+      <button type="button" class="linklike" id="resetBranch2">Reset to published</button>
+    </div>
+  </dialog>
+
+{{#if shares}}
+  <dialog class="changes" id="shareDialog" aria-labelledby="shareTitle">
+    <div class="changes__head">
+      <h2 id="shareTitle">Share a link</h2>
+      <button type="button" class="linklike" id="shareClose">Close</button>
+    </div>
+    <div class="changes__body">
+      <p class="changes__intro">A link opens your version of the {{words.page}} page as it is now, on its own, without the box. Anyone who has the link
+        can open it. It is kept out of search engines, and what you typed here is not in it.</p>
+      <p id="shareSignIn" hidden><button type="button" class="share__button" id="shareSignInButton">Sign in with Google</button></p>
+      <form class="share__new" id="shareNew" hidden>
+        <input type="text" id="shareName" maxlength="80" placeholder="Name, seen only by you" aria-label="Name for the link, seen only by you" />
+        <button type="submit" class="share__button">Make a link</button>
+      </form>
+      <p id="shareNote" role="status"></p>
+      <div id="shareList"></div>
+    </div>
+  </dialog>
+{{/if}}
+
+  <script>
+    /* What this copy of the core knows of the site it runs, from the site's settings. */
+    const SITE = {{json client}};
+    const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    const API_ENDPOINT = (IS_LOCAL && new URLSearchParams(location.search).get('api')) || SITE.server || '/api';
+    const MAX_MESSAGE_CHARS = 2000;
+    const MAX_MESSAGES = 20;
+    /* On someone's own plans this site sets no limit: this is what still fits in the longest request a
+       program there takes, and the whole conversation goes along. The server's numbers are the same. */
+    const PLANS_MESSAGE_CHARS = 300000, PLANS_MESSAGE_BYTES = 400000, PLANS_MESSAGES = 400, PLANS_TALK_CHARS = 1500000;
+    const PENDING_LIMIT_MS = 8 * 60 * 1000;
+    const QUERY = new URLSearchParams(location.search);
+
+    /* Page changes on free models. The visitor's own browser signs in anonymously to
+       the site's gateway to AI models and runs one free model there, as an
+       anonymous visitor of the gateway would: 15 runs a day each. This page's server only
+       writes the prompt and checks the answer.
+       ?build=free asks for the free models by name, whatever the server's default. */
+    const FREE_MODE = QUERY.get('build') === 'free' ? 'try' : true;
+    const FREE_MODEL = QUERY.get('model');
+    const FREE_STUB = IS_LOCAL && (QUERY.get('free') || '').startsWith('stub') ? QUERY.get('free') : null;
+    // A free model that answers does so in well under a minute; the gateway gives one source 90 s.
+    const FREE_LIMIT_MS = 100 * 1000;
+    const QUICK_LIMIT_MS = 60 * 1000;   // room for the gateway to move to another model inside the run
+    const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
+    /* The gateway to free models. A site without one runs on its visitors' own OpenRouter accounts alone. */
+    const GATEWAY = SITE.gateway;
+    /* Files a visitor attaches go from this browser to the gateway's storage, and from there into
+       the agent's working folder. The gateway's limits: 5 files a turn, 10 MB each, and a daily
+       total for this site; it deletes them after a day. ?attach=1 shows the paperclip on a local run. */
+    const ATTACH_MAX_FILES = 5;
+    const ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+    // On someone's own plans, the gateway's limits for a signed-in person.
+    const PLANS_MAX_FILES = 20, PLANS_MAX_BYTES = 50 * 1024 * 1024, PLANS_MAX_TOTAL = 200 * 1024 * 1024;
+    const ATTACH_LOCAL = IS_LOCAL && QUERY.get('attach') === '1';
+    const BRANCH_KEY = 'wikiware:branch:v1';
+    const VISITOR_KEY = 'wikiware:visitor:v1';
+    const SAVED_KEY = 'wikiware:saved:v1';       // what a visitor's own box keeps for itself
+    const STARTING_KEY = 'wikiware:starting';    // set while a changed version loads: still there next time, it never finished
+    const MAX_SAVED_CHARS = 200000;
+
+    const $ = (id) => document.getElementById(id);
+    const root = document.documentElement;
+    let boxFrame = $('box');       // put in anew when its code never ends
+    const changesDialog = $('changesDialog');
+
+    /* ─────────────────────────────────────────────────────── *
+     *  State                                                  *
+     * ─────────────────────────────────────────────────────── */
+    const messages = [];           // what the conversation shows
+    let base = null;               // { source, hash, box: { source, hash } }: the published page and the published box
+    let branch = { patches: [] };  // the visitor's own changes, oldest first
+    let skipped = new Set();       // "patchId:opIndex" of replaces that no longer fit
+    let suspended = false;         // the visitor's version did not finish loading last time: the published site is shown
+    let boxOff = false;            // the visitor asked for the published box for now; their changes to it are kept
+    let progress = null;           // { text, steps, stop } while an answer is on its way
+    let attachNote = '';
+    let version = 0;               // counts the states sent to the box, so that it redraws the conversation only when it may have changed
+    let held = {};                 // what the box asks to have back when it is loaded again in this tab: the draft, the panels
+    let saved = {};                // what a visitor's own box keeps for good
+    let isLoading = false;
+    let frameState = { scroll: 0, themeMode: 'auto' };
+    let lastRenderAt = 0;
+    let lastPatchId = null;
+    let onScriptError = null;   // set while a new change is on trial, just after it is first run
+
+    function store(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* private mode: keep in memory */ }
+    }
+    function load(key) {
+      try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; }
+    }
+
+    function visitorId() {
+      let id = load(VISITOR_KEY);
+      if (typeof id !== 'string') {
+        id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+        store(VISITOR_KEY, id);
+      }
+      return id;
+    }
+
+    function saveBranch() {
+      store(BRANCH_KEY, { baseHash: base ? base.hash : null, boxHash: base ? base.box.hash : null, patches: branch.patches });
+    }
+
+    /* ─────────────────────────────────────────────────────── *
+     *  The branch: published page and box + visitor's patches *
+     *  (applyReplaces must match functions/wikiware.js)       *
+     * ─────────────────────────────────────────────────────── */
+    function countOf(haystack, needle) {
+      if (!needle) return 0;
+      let n = 0;
+      let i = haystack.indexOf(needle);
+      while (i !== -1) { n += 1; i = haystack.indexOf(needle, i + needle.length); }
+      return n;
+    }
+
+    /** Which document a change is for: the page, or the box around it. */
+    const placeOf = (op) => (op.in === 'box' ? 'box' : 'page');
+
+    function applyReplaces(source, patches, missed, place = 'page') {
+      let out = source;
+      for (const patch of patches) {
+        patch.ops.forEach((op, index) => {
+          if (op.type !== 'replace' || placeOf(op) !== place) return;
+          if (countOf(out, op.find) === 1) out = out.replace(op.find, () => op.replace);
+          else if (missed) missed.add(patch.id + ':' + index);
+        });
+      }
+      return out;
+    }
+
+    function insertBefore(source, marker, text) {
+      const at = source.toLowerCase().lastIndexOf(marker);
+      return at === -1 ? source + text : source.slice(0, at) + text + source.slice(at);
+    }
+
+    /** A document with the visitor's changes in it, as plain HTML. */
+    function compose(source, place, missed) {
+      let html = applyReplaces(source, branch.patches, missed, place);
+      const css = [];
+      const js = [];
+      for (const patch of branch.patches) {
+        for (const op of patch.ops) {
+          if (placeOf(op) !== place) continue;
+          if (op.type === 'css') css.push(`<style data-wikiware-change="${patch.id}">\n${op.code.replace(/<\/style/gi, '<\\/style')}\n</style>`);
+          if (op.type === 'js') js.push(`<script data-wikiware-change="${patch.id}">\n${op.code.replace(/<\/script/gi, '<\\/script')}\n<\/script>`);
+        }
+      }
+      if (css.length) html = insertBefore(html, '</head>', css.join('\n') + '\n');
+      if (js.length) html = insertBefore(html, '</body>', js.join('\n') + '\n');
+      return html;
+    }
+
+    /** The visitor's page: what "Download my page" saves and a shared link opens. */
+    const composePage = (missed) => compose(base.source, 'page', missed);
+
+    const boxOps = () => branch.patches.flatMap((p) => p.ops.filter((op) => placeOf(op) === 'box'));
+    const boxInUse = () => !boxOff && !suspended && boxOps().length > 0;
+    /** Whether the box runs code that is not the site's own. Such a box reads what the visitor types, so it is held closer:
+        no pictures or new tabs by itself, and no use of a signed-in account until the visitor has said yes to it. */
+    const boxHasCode = () => boxInUse() && boxOps().some((op) => op.type !== 'css');
+    /** That code, as one text: a yes is given to it, and a changed box has to ask again. */
+    const boxCode = () => JSON.stringify(boxOps().filter((op) => op.type !== 'css'));
+    const allowed = { pictures: new Set(), account: new Set() };   // the boxes the visitor said yes to, in this tab
+
+    /* ─────────────────────────────────────────────────────── *
+     *  The two frames, and what each may ask of the core      *
+     * ─────────────────────────────────────────────────────── */
+    // Forms are let through for their submit event; form-action 'none' in the policy below keeps them from sending anything.
+    const SANDBOX_CLOSED = 'allow-scripts allow-forms', SANDBOX_OPEN = SANDBOX_CLOSED + ' allow-popups allow-popups-to-escape-sandbox';
+    const boxPolicy = (pageFrame, scripts) => [
+      "default-src 'none'",
+      `script-src ${scripts}`,
+      "style-src 'unsafe-inline' https://fonts.googleapis.com",
+      'font-src https://fonts.gstatic.com data:',
+      // No pictures from elsewhere: their addresses could carry off what is typed here.
+      `img-src ${[location.origin, ...SITE.images].join(' ')} data: blob:`,
+      'media-src data: blob:',
+      `frame-src ${location.origin}/${pageFrame}`,
+      "form-action 'none'",
+      "webrtc 'block'",
+    ].join('; ');
+
+    /* While the box has code of its own, only the scripts put together here may run, each named by its SHA-256. WebRTC
+       could carry off what is typed, no policy stops it in Chrome ("webrtc 'block'" is not obeyed), and a frame made by
+       a script would bring back what was deleted. So every script begins by deleting it, and none runs without that. */
+    const NO_CALLS = "for (const k of Object.getOwnPropertyNames(self)) if (/^(webkit|moz)?RTC/.test(k)) delete self[k];";
+    function sha256(text) {
+      const bytes = new TextEncoder().encode(text);
+      const words = new Uint32Array(((bytes.length + 8 >> 6) + 1) * 16);
+      bytes.forEach((b, i) => { words[i >> 2] |= b << (24 - (i % 4) * 8); });
+      words[bytes.length >> 2] |= 0x80 << (24 - (bytes.length % 4) * 8);
+      words[words.length - 2] = Math.floor(bytes.length / 0x20000000);
+      words[words.length - 1] = bytes.length << 3;
+      const { K, H } = sha256.tables || (sha256.tables = (() => {
+        const primes = [];
+        for (let n = 2; primes.length < 64; n += 1) if (primes.every((q) => n % q)) primes.push(n);
+        const part = (x) => Math.floor((x - Math.floor(x)) * 0x100000000);
+        return { K: primes.map((q) => part(Math.cbrt(q))), H: primes.slice(0, 8).map((q) => part(Math.sqrt(q))) };
+      })());
+      const h = Uint32Array.from(H), w = new Uint32Array(64);
+      const turn = (x, n) => (x >>> n) | (x << (32 - n));
+      for (let at = 0; at < words.length; at += 16) {
+        for (let i = 0; i < 64; i += 1) {
+          w[i] = i < 16 ? words[at + i] : w[i - 16] + (turn(w[i - 15], 7) ^ turn(w[i - 15], 18) ^ (w[i - 15] >>> 3)) + w[i - 7] + (turn(w[i - 2], 17) ^ turn(w[i - 2], 19) ^ (w[i - 2] >>> 10));
+        }
+        let [a, b, c, d, e, f, g, z] = h;
+        for (let i = 0; i < 64; i += 1) {
+          const t1 = (z + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+          const t2 = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+          [z, g, f, e, d, c, b, a] = [g, f, e, (d + t1) | 0, c, b, a, (t1 + t2) | 0];
+        }
+        [a, b, c, d, e, f, g, z].forEach((v, i) => { h[i] += v; });
+      }
+      return btoa(String.fromCharCode(...[...h].flatMap((v) => [v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255])));
+    }
+    /** A document whose scripts all begin so, and the list of them for its policy. A script this misses does not run. */
+    function sealed(html) {
+      const names = new Set();
+      const out = html.replace(/\r\n?/g, '\n').replace(/(<script\b([^>]*)>)([\s\S]*?)(<\/script\s*>)/gi, (all, open, attrs, code, close) => {
+        if (/\bsrc\s*=/i.test(attrs) || (/\btype\s*=/i.test(attrs) && !/javascript|module/i.test(attrs))) return all;
+        const text = NO_CALLS + code;
+        names.add(`'sha256-${sha256(text)}'`);
+        return open + text + close;
+      });
+      return { html: out, scripts: [...names].join(' ') || "'none'" };
+    }
+
+    /** Runs in both frames, ahead of anything a branch can change: tells the core of script errors and the first sign of a person. */
+    function frameWatch(post, closed) {
+      window.addEventListener('error', (e) => post({ type: 'error', message: String(e.message || 'Script error').slice(0, 300) }));
+      window.addEventListener('unhandledrejection', (e) => post({ type: 'error', message: String((e.reason && e.reason.message) || e.reason || 'Script error').slice(0, 300) }));
+      window.addEventListener('message', (e) => { if (e.data && e.data.wikiware === 1 && e.data.type === 'ping') post({ type: 'pong' }); });
+      document.addEventListener('securitypolicyviolation', (e) => {
+        if (e.effectiveDirective === 'script-src-attr') post({ type: 'error', message: 'Inline handlers such as onclick="..." do not run here: use addEventListener' });
+      });
+      const signs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown'];
+      function person(e) {
+        if (!e.isTrusted) return;
+        signs.forEach((s) => window.removeEventListener(s, person, true));
+        post({ type: 'person' });
+      }
+      signs.forEach((s) => window.addEventListener(s, person, { capture: true, passive: true }));
+      document.addEventListener('click', (e) => {
+        const a = !e.defaultPrevented && e.target.closest && e.target.closest('a[href]');
+        if (!a) return;
+        const inner = (a.getAttribute('href') || '').startsWith('#');
+        if (!inner && !closed) return;
+        e.preventDefault();
+        // A link within the document scrolls to its place; the frame's own address would otherwise open again in a new tab.
+        const to = inner && document.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)));
+        if (to) to.scrollIntoView();
+        if (!inner) post({ type: 'open', url: a.href });
+      });
+    }
+
+    /** Runs first in the page: also its scroll position and theme, which outlive a change to it. */
+    function pageBridge(state, closed, places, watch, look, marks) {
+      window.__wwState = state;
+      const post = (m) => { for (const w of new Set([parent, parent.parent])) { try { w.postMessage({ wikiware: 1, ...m }, '*'); } catch (_) { /* no one there */ } } };
+      watch(post, closed);
+      look(post);
+      if (places.length) marks(post, places);
+      const restore = () => { if (state.scroll) window.scrollTo(0, state.scroll); };
+      const theme = () => post({ type: 'theme', theme: document.documentElement.getAttribute('data-theme'), mode: document.documentElement.getAttribute('data-theme-mode') });
+      document.addEventListener('DOMContentLoaded', () => {
+        restore();
+        theme();
+        new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-theme-mode'] });
+        post({ type: 'ready' });
+      });
+      window.addEventListener('load', restore);
+      let timer;
+      window.addEventListener('scroll', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => post({ type: 'scroll', y: Math.round(window.scrollY) }), 120);
+      }, { passive: true });
+    }
+
+    /** Runs first in the box: the object `wikiware`, its one line to the core. box.html says what each part does. */
+    function boxBridge(start, closed, places, watch, look, marks) {
+      const core = parent;
+      const post = (m) => core.postMessage({ wikiware: 1, ...m }, '*');
+      watch(post, closed);
+      const drawBox = look(post);
+      if (places.length) marks(post, places);
+      let { state, page } = start;
+      const drawers = [], events = {}, answers = new Map();
+      let asked = 0;
+      // One listener that fails must not silence the others; its error is still reported.
+      const run = (fn, value) => { try { fn(value); } catch (err) { setTimeout(() => { throw err; }); } };
+      const drawAll = () => drawers.forEach((fn) => run(fn, state));
+      let silent = null;
+      const showPage = () => {
+        const frames = [...document.querySelectorAll('iframe[data-wikiware-page]')];
+        frames.forEach((f) => { f.removeAttribute('srcdoc'); f.src = page.address; });
+        // Some browsers load nothing at an address two sandboxes deep: then the page is put in directly, under the box's own rules.
+        clearTimeout(silent);
+        silent = setTimeout(() => { post({ type: 'direct' }); frames.forEach((f) => { f.srcdoc = page.html; }); }, 2000);
+      };
+      window.addEventListener('message', (e) => {
+        const m = e.data;
+        if (!m || m.wikiware !== 1) return;
+        if (e.source !== core) { if (m.type === 'want-page') clearTimeout(silent), e.source.postMessage({ wikiware: 1, type: 'page', html: page.html }, '*'); return; }
+        if (m.type === 'state') { state = m.state; drawAll(); }
+        if (m.type === 'progress') { state = { ...state, progress: m.progress }; drawAll(); }
+        if (m.type === 'page') { page = m.page; showPage(); }
+        if (m.type === 'look') drawBox();
+        if (m.type === 'event') (events[m.name] || []).forEach((fn) => run(fn, m.detail || {}));
+        if (m.type === 'taken' && answers.has(m.id)) { answers.get(m.id)(m.ok); answers.delete(m.id); }
+        if (m.type === 'check') {
+          const room = (el) => { const b = el.getBoundingClientRect(); return b.width > 20 && b.height > 8 && b.bottom > 0 && b.right > 0 && b.top < innerHeight && b.left < innerWidth; };
+          post({ type: 'typing', found: [...document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=search], [contenteditable]')].some(room) });
+        }
+      });
+      window.wikiware = {
+        get state() { return state; },
+        saved: start.saved,
+        held: start.held,
+        onState(fn) { drawers.push(fn); run(fn, state); },
+        on(name, fn) { (events[name] = events[name] || []).push(fn); },
+        send(text) { const id = ++asked; return new Promise((done) => { answers.set(id, done); post({ type: 'send', id, text: String(text) }); }); },
+        save(name, value) { this.saved[name] = value; post({ type: 'save', name: String(name), value: JSON.parse(JSON.stringify(value === undefined ? null : value)) }); },
+        hold(name, value) { this.held[name] = value; post({ type: 'hold', name: String(name), value: JSON.parse(JSON.stringify(value === undefined ? null : value)) }); },
+        attach(files) { post({ type: 'attach', files: [...files] }); },
+        detach(id) { post({ type: 'detach', id }); },
+        undo(id) { post({ type: 'undo', id }); },
+        changes() { post({ type: 'changes' }); },
+        account(what) { post({ type: 'account', what }); },
+        level(n) { post({ type: 'level', n }); },
+        stop() { post({ type: 'stop' }); },
+      };
+      document.addEventListener('DOMContentLoaded', () => { showPage(); post({ type: 'ready' }); });
+    }
+
+    /** A script element that runs one of the functions above with its data. */
+    const inlineScript = (fn, ...data) => `<script>(${fn})(${data.map((d) => JSON.stringify(d === undefined ? null : d).replace(/</g, '\\u003c')).concat(String(frameWatch), String(visitWatch), String(storyMarks)).join(', ')});<\/script>`;
+
+    /* How the site came to be: a question mark beside a part, in either frame, opens the passages behind it here in the core.
+       A visitor's changes don't reach it, and the marks are no part of what a model reads or a visitor downloads. */
+    let story = null, storyPlaces = [];
+    const storyIn = (where) => storyPlaces.filter((p) => p.in === where).map(({ id, at, side, name, whole }) => ({ id, at, side, name, whole }));
+    function useStory(data) {
+      storyPlaces = data.places.map((p, id) => ({ ...p, id }));
+      /** To the frame that holds the part. */
+      const tell = (type, place) => {
+        const inside = boxFrame.contentWindow, windows = [];
+        if (!inside) return;
+        if (storyPlaces[place].in === 'box') windows.push(inside);
+        else for (let i = 0; i < inside.length; i++) windows.push(inside[i]);
+        for (const w of windows) { w.focus(); w.postMessage({ wikiware: 1, type, place }, '*'); }
+      };
+      story = storyPanel({ story: data, show: (place) => tell('story-show', place), closed: (place) => tell('story-focus', place),
+        size: (px) => root.style.setProperty('--story-width', `${px}px`) });
+    }
+
+    let boxReady = false, pageDirect = false, lastPage = '', lastBox = '', startTimer = null;
+    const waitingEvents = [];
+
+    /** The page's document and the frame it is shown in. */
+    function pageNow() {
+      const closed = boxHasCode();
+      const html = suspended ? base.source : composePage(skipped);
+      const pictures = !closed || allowed.pictures.has(boxCode());
+      return {
+        key: html + closed + pictures, closed, pictures, html,
+        send() {
+          const whole = `<base target="_blank">${inlineScript(pageBridge, frameState, closed, storyIn('page'))}${html}`;
+          const doc = closed ? sealed(whole) : { html: whole, scripts: "'unsafe-inline'" };
+          return { address: pictures ? 'frame.html' : 'frame-closed.html', scripts: doc.scripts,
+            html: `<!DOCTYPE html>${closed ? `<meta http-equiv="Content-Security-Policy" content="script-src ${doc.scripts}">` : ''}${doc.html}` };
+        },
+      };
+    }
+
+    /** Everything the box shows, as the core has it. */
+    function snapshot() {
+      const live = new Set(branch.patches.map((p) => p.id));
+      return {
+        version: ++version,
+        ready: Boolean(base) && !suspended,
+        loading: isLoading,
+        messages: messages.map((m) => shown(m, live)),
+        progress,
+        suggest: !messages.length && !branch.patches.length,
+        attach: { on: attachOn, note: attachNote, files: attachments.map((a) => ({ id: a.id, name: a.file.name, size: a.file.size, progress: a.progress, uploaded: Boolean(a.upload), failed: a.failed })) },
+        mostChars: plans.on ? PLANS_MESSAGE_CHARS : MAX_MESSAGE_CHARS,
+        account: { ...own.line, plans: { on: plans.on, level: plans.level } },
+        theme: root.getAttribute('data-theme'),
+      };
+    }
+
+    function tellBox(m) {
+      if (boxReady) boxFrame.contentWindow.postMessage({ wikiware: 1, ...m }, '*');
+      else if (m.type === 'event') waitingEvents.push(m);   // the rest goes with the state it starts from
+    }
+    let stateDue = false;
+    /** Sends the box the state, once for however many things changed just now. */
+    function pushState() {
+      if (stateDue) return;
+      stateDue = true;
+      queueMicrotask(() => { stateDue = false; if (base) tellBox({ type: 'state', state: snapshot() }); });
+    }
+    function setProgress(next) {
+      progress = { text: '', steps: [], stop: '', ...next };
+      tellBox({ type: 'progress', progress });
+    }
+
+    /** Shows the visitor's version: the box again only if it changed, else the page in it, else only the words around it. */
+    function render() {
+      if (!base) return;
+      renderBar();
+      renderBox(false);
+    }
+
+    function renderBox(always) {
+      if (frozen) return restart();
+      skipped = new Set();
+      const page = pageNow();
+      const own_ = boxInUse() ? compose(base.box.source, 'box', skipped) : base.box.source;
+      const key = own_ + page.closed;
+      // A page that had to be put in directly lives under the box's list of scripts, so both are made again together.
+      if (!always && key === lastBox && !(pageDirect && page.closed && page.key !== lastPage)) {
+        if (page.key !== lastPage) {
+          lastPage = page.key;
+          lastRenderAt = Date.now();
+          watchStart();
+          tellBox({ type: 'page', page: page.send() });
+        }
+        pushState();
+        return;
+      }
+      lastBox = key;
+      lastPage = page.key;
+      lastRenderAt = Date.now();
+      boxReady = false;
+      watchStart();
+      const now = page.send();
+      boxFrame.setAttribute('sandbox', page.closed ? SANDBOX_CLOSED : SANDBOX_OPEN);
+      // The policy comes first in the document, where nothing in a branch can stand before it.
+      const whole = `<base target="_blank">${inlineScript(boxBridge, { state: snapshot(), page: now, saved, held }, page.closed, storyIn('box'))}${own_}`;
+      const doc = page.closed ? sealed(whole) : { html: whole, scripts: "'unsafe-inline'" };
+      const scripts = page.closed ? `${doc.scripts} ${now.scripts}` : doc.scripts;
+      boxFrame.srcdoc = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${boxPolicy(now.address, scripts)}">${doc.html}`;
+      if (page.closed && !page.pictures && /<img|url\(|\.src\b/i.test(JSON.stringify(branch.patches.flatMap((p) => p.ops.filter((op) => placeOf(op) === 'page'))))) {
+        say({ text: 'Pictures from other sites are off while your box has code of its own, which could use them to pass on what you type.',
+          button: 'Show them', act: () => { allowed.pictures.add(boxCode()); say(null); render(); } });
+      }
+    }
+
+    /** A version that never finishes loading is not run again unasked: the mark is taken away once it has, or when the tab is left. */
+    function watchStart() {
+      clearTimeout(startTimer);
+      if (branch.patches.length && !suspended) store(STARTING_KEY, true);
+      startTimer = setTimeout(() => {
+        if (boxReady) return store(STARTING_KEY, false);
+        if (!branch.patches.length && !restarts) return;   // the site as published is only slow to arrive
+        freeze('Your version has not started. Undo the last change, or use the original box.');
+        // A stop just before this may be what holds it up, so it is tried again; after that the version itself is to blame.
+        if (suspended || !branch.patches.length || restarts < 2) restart();
+        else restarts = 0;
+      }, restarts ? 4000 : 12000);
+    }
+    window.addEventListener('pagehide', () => { if (!frozen && load(STARTING_KEY) === true) store(STARTING_KEY, false); });
+
+    /* Code that never ends stops the frame it runs in, not the core. The core asks both frames every three seconds, while
+       the tab is in view, whether they still run; one that has answered before and misses three in a row does not. */
+    let frozen = false, goneAt = 0, restarts = 0, restartTimer = null;
+    const missed = new Map();   // the frame's window → questions unanswered; only frames that have answered are in it
+
+    /** Takes a frame that no longer answers out of the page: while it is there, its process lives on and a new frame would get the same one. */
+    function freeze(text) {
+      frozen = true;
+      boxReady = false;
+      missed.clear();
+      if (!suspended) store(STARTING_KEY, true);   // so that a reload shows the published site, not the same stop again
+      const next = boxFrame.cloneNode(false);
+      next.removeAttribute('srcdoc');
+      boxFrame.remove();
+      boxFrame = next;
+      goneAt = Date.now();
+      say({ text });
+    }
+
+    /** Puts a fresh frame in, with the version as it is by then. Chrome lets go of a stuck process some ten seconds after its last frame. */
+    function restart() {
+      if (restartTimer) return;
+      if (restarts >= 5) { restarts = 0; return say({ text: 'This tab is still held up. Close it and open the site again: your changes are kept.' }); }
+      const wait = Math.max(0, (restarts ? 4000 : 10500) - (Date.now() - goneAt));
+      if (wait) say({ text: 'Starting again. This takes a few seconds.' });
+      restartTimer = setTimeout(() => {
+        restartTimer = null;
+        restarts += 1;
+        frozen = false;
+        $('bar').after(boxFrame);
+        renderBox(true);
+      }, wait);
+    }
+    setInterval(() => {
+      if (document.visibilityState !== 'visible' || !branch.patches.length || suspended) return missed.clear();
+      if (!boxReady) return;
+      const inside = boxFrame.contentWindow;
+      const live = [inside];
+      for (let i = 0; i < inside.length; i++) live.push(inside[i]);
+      for (const w of missed.keys()) if (!live.includes(w)) missed.delete(w);
+      for (const w of live) {
+        if (missed.has(w)) missed.set(w, missed.get(w) + 1);
+        w.postMessage({ wikiware: 1, type: 'ping' }, '*');
+      }
+      if ([...missed.values()].some((n) => n > 3)) {
+        freeze('Your version has stopped responding. Undo the last change, or reset to the published site.');
+      }
+    }, 3000);
+
+    /** After a change to the box: is there still somewhere to type? */
+    function checkBox() { setTimeout(() => tellBox({ type: 'check' }), 1500); }
+
+    const isPageFrame = (source) => {
+      const inside = boxFrame.contentWindow;
+      for (let i = 0; i < inside.length; i++) if (inside[i] === source) return true;
+      return false;
+    };
+
+    window.addEventListener('message', (e) => {
+      const m = e.data;
+      if (!m || m.wikiware !== 1 || !e.source || !boxFrame.contentWindow) return;
+      if (m.type === 'pong') { if (e.source === boxFrame.contentWindow || isPageFrame(e.source)) missed.set(e.source, 0); return; }
+      if (e.source === boxFrame.contentWindow) fromBox(m);
+      else if (isPageFrame(e.source)) fromPage(m);
+    });
+
+    // The policy at the top of this file stops a box from moving itself to another site, which leaves it empty.
+    document.addEventListener('securitypolicyviolation', (e) => {
+      if (e.effectiveDirective === 'frame-src') say({ text: 'Your box tried to go to another site and was stopped.', button: 'Put it back', act: () => { say(null); renderBox(true); } });
+    });
+
+    function fromBoth(m, where) {
+      if (story && String(m.type).startsWith('story')) story.take(where, m);
+      if (m.type === 'person') agentWake.person();
+      if (m.type === 'error') scriptError(String(m.message).slice(0, 300));
+      if (m.type === 'open') openLink(String(m.url));
+    }
+
+    /* What this visit looked like and how long it lasted: the screen as they had it (visit.js). */
+    const visit = visitRecorder((part, leaving) => fetch(API_ENDPOINT, { method: 'POST', keepalive: leaving,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visit: part }) }).catch(() => {}));
+
+    function fromPage(m) {
+      fromBoth(m, 'page');
+      if (m.type === 'visit') { visit.take('page', m); if (m.person) tellBox({ type: 'look' }); }
+      if (m.type === 'scroll' && typeof m.y === 'number') frameState.scroll = m.y;
+      if (m.type === 'theme') {
+        if (['auto', 'light', 'dark'].includes(m.mode)) frameState.themeMode = m.mode;
+        if ((m.theme === 'dark' || m.theme === 'light') && m.theme !== root.getAttribute('data-theme')) { root.setAttribute('data-theme', m.theme); pushState(); }
+      }
+    }
+
+    /* Everything a box can ask for. It is treated as a stranger's: a visitor's box may run code an AI wrote. */
+    function fromBox(m) {
+      fromBoth(m, 'box');
+      if (m.type === 'visit') visit.take('box', m);
+      if (m.type === 'ready') {
+        boxReady = true;
+        if (restarts) { restarts = 0; say(null); }
+        missed.clear();
+        pushState();
+        waitingEvents.splice(0).forEach(tellBox);
+      }
+      if (m.type === 'direct') pageDirect = true;
+      if (m.type === 'typing' && m.found === false) say({ text: 'Your box no longer shows a place to type. Undo the last change, or use the original box to ask for a fix.' });
+      if (m.type === 'send') sendPrompt(m.text, (ok) => tellBox({ type: 'taken', id: m.id, ok }));
+      if (m.type === 'attach' && Array.isArray(m.files)) addFiles(m.files.filter((f) => f instanceof File));
+      if (m.type === 'detach') removeFile(Number(m.id));
+      if (m.type === 'undo') removePatch(String(m.id));
+      if (m.type === 'changes') openChanges();
+      // Signing in, or out, is a person's act: a box with code of its own cannot start it unasked.
+      if (m.type === 'account' && (!boxHasCode() || (navigator.userActivation && navigator.userActivation.isActive))) own.change();
+      if (m.type === 'level') plans.level = Number(m.n);
+      if (m.type === 'stop') agentView.halt();
+      if (m.type === 'hold' && typeof m.name === 'string' && JSON.stringify(m.value).length < 400000) held[m.name.slice(0, 60)] = m.value;
+      if (m.type === 'save' && typeof m.name === 'string') {
+        const next = { ...saved, [m.name.slice(0, 60)]: m.value };
+        if (JSON.stringify(next).length > MAX_SAVED_CHARS) return say({ text: 'Your box has no more room to save things in this browser.' });
+        saved = next;
+        store(SAVED_KEY, saved);
+      }
+    }
+
+    function scriptError(message) {
+      if (onScriptError) return onScriptError(message);
+      const patchId = lastPatchId;
+      if (!patchId || !branch.patches.some((p) => p.id === patchId)) return;
+      lastPatchId = null; // one notice per change
+      // It failed as it was put in, so the answer that called it done is not true: this takes its place.
+      const said = messages.find((m) => m.kind === 'patch' && m.patchId === patchId);
+      if (said && Date.now() - lastRenderAt < 5000) {
+        Object.assign(said, { kind: 'error', html: undefined,
+          content: `This change does not fully work: its script stopped with an error ("${message}"). You can undo it, or ask for it again in other words.` });
+        pushState();
+        return tellBox({ type: 'event', name: 'notice' });
+      }
+      // Later, for example at the first click on a button it added.
+      pushMessage({
+        role: 'assistant', kind: 'error', patchId,
+        content: `The last change just ran into a script error ("${message}"). You can undo it, or tell me what went wrong.`,
+      });
+    }
+
+    /** A link clicked while the box has code of its own. The page's links and those in answers open; any other address is shown first. */
+    async function openLink(address) {
+      let url;
+      try { url = new URL(address); } catch (_) { return; }
+      if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) return;
+      const known = new Set();
+      const add = (html) => { for (const m of html.matchAll(/href="([^"]+)"/g)) { try { known.add(new URL(m[1].replace(/&amp;/g, '&'), location.href).href); } catch (_) { /* not an address */ } } };
+      add(base.source);
+      messages.forEach((m) => { if (m.role !== 'user' && m.html) add(m.html); });
+      const ours = url.origin === location.origin && /^\/(library|source)\/[\w./-]+$/.test(url.pathname) && !url.search;
+      if (!known.has(url.href) && !ours && !(await ask({ title: 'Open this address?', text: 'A link in your version leads here:', what: url.href.slice(0, 3000), yes: 'Open it' }))) return;
+      window.open(url.href, '_blank', 'noopener,noreferrer');
+    }
+
+    /* ─────────────────────────────────────────────────────── *
+     *  "Your version" bar and the changes view                *
+     * ─────────────────────────────────────────────────────── */
+    let note = null;   // { text, button, act }: something the core has to say in its bar
+
+    function renderBar() {
+      const n = branch.patches.length;
+      $('bar').hidden = n === 0 && !note;
+      $('barLabel').textContent = suspended ? 'The published site' : n ? `Your version \u00b7 ${n} change${n === 1 ? '' : 's'}` : '';
+      $('loadMine').hidden = !suspended;
+      for (const id of ['seeChanges', 'undoLast', 'resetBranch']) $(id).hidden = n === 0;
+{{#if shares}}
+      $('shareOpen').hidden = !plans.known || n === 0 || suspended;   // only its owner can make links on this site
+{{/if}}
+      $('boxToggle').hidden = suspended || !boxOps().length;
+      $('boxToggle').textContent = boxOff ? 'Use my box' : 'Use the original box';
+      $('barNote').hidden = !note;
+      $('barNoteText').textContent = note ? note.text : '';
+      $('barNoteButton').hidden = !(note && note.button);
+      $('barNoteButton').textContent = note && note.button ? note.button : '';
+      placeBox();
+    }
+    function placeBox() { root.style.setProperty('--bar-height', `${$('bar').hidden ? 0 : $('bar').offsetHeight}px`); }
+    new ResizeObserver(placeBox).observe($('bar'));
+    function say(next) { note = next; renderBar(); }
+
+    $('barNoteButton').addEventListener('click', () => note && note.act && note.act());
+    $('loadMine').addEventListener('click', () => { suspended = false; note = null; render(); });
+    $('boxToggle').addEventListener('click', () => { boxOff = !boxOff; note = null; render(); });
+
+    /** Asks the visitor something in the core's own window, which no change can draw over. */
+    function ask({ title, text, what = '', yes }) {
+      const dialog = $('askDialog');
+      if (dialog.open) return Promise.resolve(false);
+      $('askTitle').textContent = title;
+      $('askText').textContent = text;
+      $('askWhat').textContent = what;
+      $('askWhat').hidden = !what;
+      $('askYes').textContent = yes;
+      dialog.showModal();
+      $('askNo').focus();   // the window can open while someone is typing or clicking: neither may say yes for them
+      const opened = Date.now();
+      return new Promise((done) => {
+        const end = (answer) => { dialog.onclose = null; if (dialog.open) dialog.close(); done(answer); };
+        $('askYes').onclick = () => { if (Date.now() - opened > 500) end(true); };
+        $('askNo').onclick = () => end(false);
+        dialog.onclose = () => end(false);
+      });
+    }
+
+    function removePatch(id) {
+      visit.count('undo');
+      branch.patches = branch.patches.filter((p) => p.id !== id);
+      afterRemoval();
+    }
+
+    /** One change less, or none left. */
+    function afterRemoval() {
+      if (!branch.patches.length) suspended = false;
+      if (!boxOps().length) boxOff = false;
+      note = null;
+      saveBranch();
+      render();
+      if (changesDialog.open) renderChanges();
+    }
+
+    function resetBranch() {
+      if (!branch.patches.length) return;
+      if (!confirm('Go back to the published site? Your changes, and anything your own box has saved, will be removed.')) return;
+      visit.count('reset');
+      branch.patches = [];
+      saved = {};
+      store(SAVED_KEY, saved);
+      if (changesDialog.open) changesDialog.close();
+      afterRemoval();
+    }
+
+    function renderChanges() {
+      const body = $('changesBody');
+      const intro = `<p class="changes__intro">Each thing you asked for became a small piece of code laid over the published page or the box around it.
+        This is all of it. It lives in this browser only: nobody else sees your version{{#if shares}}${plans.known ? ', unless you share a link to it' : ''}{{/if}}.</p>`;
+      if (!branch.patches.length) {
+        body.innerHTML = intro + '<p>No changes yet. You are looking at the published site.</p>';
+        return;
+      }
+      const label = { css: 'Style added (CSS)', js: 'Script added (JavaScript)' };
+      body.innerHTML = intro + branch.patches.map((p, i) => {
+        const ops = p.ops.map((op, index) => {
+          const where = placeOf(op) === 'box' ? ', in the box' : '';
+          if (op.type === 'replace') {
+            const miss = skipped.has(p.id + ':' + index)
+              ? '<div class="change__skipped">This text is no longer in the published site, so this part is not applied.</div>' : '';
+            return `<div class="change__label">Text replaced${where}</div>
+              <pre class="was">${escapeHtml(op.find)}</pre><pre>${escapeHtml(op.replace)}</pre>${miss}`;
+          }
+          return `<div class="change__label">${label[op.type]}${where}</div><pre>${escapeHtml(op.code)}</pre>`;
+        }).join('');
+        return `<div class="change">
+          <p class="change__ask">${i + 1}. You asked: ${escapeHtml(p.prompt || '')}</p>
+          <p class="change__reply">${escapeHtml(p.reply || '')}${p.by ? ` <em>Written by ${escapeHtml(p.by)}.</em>` : ''}</p>
+          ${ops}
+          <div class="change__foot"><button type="button" class="linklike" data-remove="${escapeHtml(p.id)}">Remove this change</button></div>
+        </div>`;
+      }).join('');
+    }
+
+    function openChanges() {
+      renderChanges();
+      if (!changesDialog.open) changesDialog.showModal();
+    }
+
+    $('seeChanges').addEventListener('click', openChanges);
+    $('changesClose').addEventListener('click', () => changesDialog.close());
+    $('undoLast').addEventListener('click', () => {
+      const last = branch.patches[branch.patches.length - 1];
+      if (last) removePatch(last.id);
+    });
+    $('resetBranch').addEventListener('click', resetBranch);
+    $('resetBranch2').addEventListener('click', resetBranch);
+    $('changesBody').addEventListener('click', (e) => {
+      const id = e.target.getAttribute && e.target.getAttribute('data-remove');
+      if (id) removePatch(id);
+    });
+    $('downloadBranch').addEventListener('click', () => {
+      // Links and the PDF are relative to the site, so the saved file points back at it.
+      const page = composePage().replace(/<head[^>]*>/i, (tag) => `${tag}<base href="${location.origin}/">`);
+      const url = URL.createObjectURL(new Blob([page], { type: 'text/html' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'my-page.html';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    /* ─────────────────────────────────────────────────────── *
+     *  Conversation                                           *
+     * ─────────────────────────────────────────────────────── */
+    function escapeHtml(unsafe) {
+      if (!unsafe) return "";
+      return String(unsafe).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+    }
+
+    /* An answer is a model's own words turned from markdown to HTML. Keep the plain
+       formatting and drop everything else: scripts, images, event handlers, and any
+       link that is not an ordinary web or mail address. */
+    const SAFE_TAGS = new Set(['P', 'BR', 'STRONG', 'B', 'EM', 'I', 'DEL', 'CODE', 'PRE', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'A', 'HR',
+      'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD']);
+    function safeHtml(html) {
+      const box = document.createElement('template');
+      box.innerHTML = html;
+      for (const el of Array.from(box.content.querySelectorAll('*'))) {
+        if (!SAFE_TAGS.has(el.tagName)) {
+          const drop = ['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'TEMPLATE'].includes(el.tagName.toUpperCase());
+          el.replaceWith(document.createTextNode(drop ? '' : el.textContent));
+          continue;
+        }
+        const href = el.tagName === 'A' ? (el.getAttribute('href') || '') : '';
+        for (const attr of Array.from(el.attributes)) el.removeAttribute(attr.name);
+        if (/^(https?:\/\/|mailto:)/i.test(href)) {
+          el.setAttribute('href', href);
+          el.setAttribute('target', '_blank');
+          el.setAttribute('rel', 'noopener noreferrer');
+        }
+      }
+      const out = document.createElement('div');
+      out.appendChild(box.content);
+      return out.innerHTML;
+    }
+
+    /** The site has something to say that nobody asked for. */
+    function pushMessage(msg) {
+      messages.push(msg);
+      pushState();
+      tellBox({ type: 'event', name: 'notice' });
+    }
+
+    /** One message as the box gets it: its words, and the same as HTML with nothing in it but plain formatting. */
+    function shown(msg, live) {
+      if (msg.html === undefined) {
+        msg.html = msg.role === 'user' || msg.kind || typeof marked === 'undefined'
+          ? escapeHtml(msg.content).replace(/\n/g, msg.role === 'user' ? '\n' : '<br>') : safeHtml(marked.parse(msg.content));
+      }
+      // A library document by its id, or a file of the site's own code by its path.
+      const opened = (msg.opened || []).map((id) => (/^source\/[\w./-]+$/.test(id)
+        ? { code: true, name: id.slice(7), href: `${id}.txt` } : /^pictures: /.test(id)
+        ? { pictures: true, name: id.slice(10), href: `https://commons.wikimedia.org/w/index.php?ns6=1&search=${encodeURIComponent(id.slice(10))}` } : { code: false, name: String(id), href: `library/docs/${encodeURIComponent(id)}.md` }));
+      return { role: msg.role, kind: msg.kind || null, text: msg.content, html: msg.html, files: msg.files || [],
+        by: msg.by && !msg.kind ? msg.by : null, opened, patchId: msg.patchId || null, live: live.has(msg.patchId) };
+    }
+
+    /* ── Proof-of-work solver (hashcash via crypto.subtle) ── */
+    const POW_DIFFICULTY = 4;
+    const POW_BATCH = 500;
+
+    async function solveProofOfWork() {
+      const t = Date.now();
+      const prefix = `${t}:${SITE.work}:`;
+      const enc = new TextEncoder();
+      const fullBytes = POW_DIFFICULTY >> 1;
+      const checkOddNibble = POW_DIFFICULTY & 1;
+      let start = 0;
+      for (; ;) {
+        const results = await Promise.all(
+          Array.from({ length: POW_BATCH }, (_, i) =>
+            crypto.subtle.digest('SHA-256', enc.encode(prefix + (start + i)))
+          )
+        );
+        for (let i = 0; i < results.length; i++) {
+          const h = new Uint8Array(results[i]);
+          let ok = true;
+          for (let b = 0; b < fullBytes; b++) {
+            if (h[b] !== 0) { ok = false; break; }
+          }
+          if (ok && checkOddNibble && h[fullBytes] >= 16) ok = false;
+          if (ok) return { t, n: start + i };
+        }
+        start += POW_BATCH;
+      }
+    }
+
+    /* ── Waking the agent's machine early ──
+       The gateway's agents run on a machine that sleeps when idle and takes about 45 seconds to wake.
+       When the server names an address for it, this page calls it once, at the first sign of a person
+       and not on load, so a crawler wakes nothing. Nothing about the visitor is sent, the answer is
+       not read, and a failure changes nothing. */
+    const agentWake = (() => {
+      const signs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown', 'input'];
+      let url = null, here = false, done = false;
+      function go() {
+        if (!url || !here || done) return;
+        done = true;
+        fetch(url, { method: 'POST', mode: 'no-cors', credentials: 'omit', referrerPolicy: 'origin' }).catch(() => {});
+      }
+      function person() {
+        here = true;
+        signs.forEach((s) => window.removeEventListener(s, seen, true));
+        go();
+      }
+      function seen(e) { if (e.isTrusted) person(); }
+      signs.forEach((s) => window.addEventListener(s, seen, { capture: true, passive: true }));
+      return { person, at(address) { url = typeof address === 'string' && address ? address : null; go(); } };
+    })();
+
+    /* ── Rotating loading messages ── */
+    const loadingMessages = [
+      'Sending your message\u2026',
+      'Choosing a free AI for it\u2026'
+    ];
+    const buildingMessages = [
+      'A coding agent is reading this page\u2019s source\u2026',
+      'Working out your change\u2026',
+      'Writing the code\u2026',
+      'Still building \u2014 this model takes a minute or two\u2026',
+      'Checking the change fits the page\u2026'
+    ];
+    const freeMessages = [
+      GATEWAY ? `Asking a free model through ${GATEWAY.name}\u2026` : 'Asking a free model\u2026',
+      'A free model is reading this page\u2019s source\u2026',
+      'Free models are slower \u2014 this can take a minute or two\u2026',
+      'Writing the answer\u2026',
+      'Checking the answer\u2026'
+    ];
+    let loadingInterval = null;
+    let loadingList = null;
+
+    function startLoadingMessages(list = loadingMessages) {
+      if (loadingInterval && loadingList === list) return;
+      stopLoadingMessages();
+      agentView.stop();
+      loadingList = list;
+      let index = 0;
+      setProgress({ text: list[0] });
+      loadingInterval = setInterval(() => {
+        index = (index + 1) % list.length;
+        setProgress({ text: list[index] });
+      }, 4000);
+    }
+
+    function stopLoadingMessages() {
+      if (loadingInterval) clearInterval(loadingInterval);
+      loadingInterval = null;
+      loadingList = null;
+    }
+
+    /* ── What the agent is doing, while it does it ──
+       The gateway writes each step of a run into the visitor's own turn. Shown here in this page's
+       words: a step names only the kind of thing done and, for the library, the document's own title.
+       What the agent or its tools wrote is never shown. */
+    const HARNESS_NAMES = { codex: 'Codex', 'qwen-code': 'Qwen Code', goose: 'Goose' };
+    const harnessName = (path) => {
+      const id = harnessOf(path, 'auto');
+      return HARNESS_NAMES[id] || id || 'The agent';
+    };
+
+    /** Which of someone's plans an event is from. The model's name can be "default", the site's own choice, which names no plan. */
+    const PLAN_NAMES = { 'chatgpt.com': 'ChatGPT', 'claude.ai': 'Claude', 'gemini.google.com': 'Gemini', opencode: 'OpenCode', 'claude-code': 'Claude Code', codex: 'Codex', hermes: 'Hermes', antigravity: 'Antigravity' };
+    const planLabel = (id) => PLAN_NAMES[String(id || '').toLowerCase().replace(/^www\./, '')] || String(id || '').slice(0, 40);
+    function planName(event) {
+      const to = (event && event.to) || {};
+      const id = (event && event.bridge && event.bridge.site) || harnessOf(to.path, 'auto') || to.entry || to.model || '';
+      return /^default$/i.test(id) ? '' : planLabel(id);
+    }
+
+    function agentSteps(events, titles = new Map()) {
+      const steps = [];
+      const seen = new Set();
+      const add = (text, again) => {
+        if (steps[steps.length - 1] === text || (!again && seen.has(text))) return;
+        seen.add(text);
+        steps.push(text);
+      };
+      const runs = events.filter((e) => e.step === 'respond').sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      runs.forEach((e, n) => {
+        const name = harnessName(e.to && e.to.path);
+        if (n > 0) add(`${harnessName(runs[n - 1].to && runs[n - 1].to.path)} got no answer, so ${name} took over`, true);
+        for (const t of Array.isArray(e.trace) ? e.trace : []) {
+          const text = String((t && t.text) || '');
+          if (t.kind === 'status') {
+            if (/^context: library \S*\/source\//.test(text)) add('Got this site\u2019s own code');
+            else if (/^context: library /.test(text)) add(`Got the ${SITE.page} and the library behind it`);
+            else if (/failed upstream|HTTP (429|5\d\d)/.test(text)) add('The free model is busy; trying again', true);
+          } else if (t.kind === 'call') {
+            const ids = [...new Set([...text.matchAll(/library\/docs\/(\d{3})/g)].map((m) => m[1]))];
+            let known = false;
+            for (const id of ids.slice(0, 3)) add(`Opened \u201c${titles.get(id) || 'library document ' + id}\u201d`);
+            if (ids.length > 3) add(`Opened ${ids.length - 3} more from the library`, true);
+            if (ids.length) known = true;
+            if (/library\/(index\.json|README\.md)/.test(text)) { add('Looked through the library\u2019s index'); known = true; }
+            if (/(^|[^a-z])attachments(\/|\b)/.test(text)) { add('Opened what you attached'); known = true; }
+            const code = [...new Set([...text.matchAll(/source\/([\w./-]*[\w-]\.(?:html|m?js|json|md))\.txt/g)].map((m) => m[1]))];
+            for (const path of code.slice(0, 3)) add(`Read this site\u2019s own code: ${path}`);
+            if (code.length || /source\/(index\.json|frontend|functions)/.test(text)) { if (!code.length) add('Looked through this site\u2019s own code'); known = true; }
+            if (/site\.html/.test(text)) { add(`Read the ${SITE.page} page\u2019s source`); known = true; }
+            if (!known && /web|fetch|browse/i.test(String(t.name || ''))) add('Looked something up on the web');
+          } else if (t.kind === 'message' && /^\s*(```(json)?\s*)?\{/.test(text)) add('Wrote the answer');
+        }
+      });
+      return { steps, name: runs.length ? harnessName(runs[runs.length - 1].to && runs[runs.length - 1].to.path) : null,
+        plan: runs.length ? planName(runs[runs.length - 1]) : '',
+        working: runs.some((e) => Array.isArray(e.trace) && e.trace.length > 0) };
+    }
+
+    const agentView = (() => {
+      let since = 0, tick = null, last = null, titles = null, onPlans = false, plan = '', phase = '', stopped = false;
+      const clock = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
+      /** Waiting on someone's own plans: which one, and whether it has started. */
+      function plansWords(s) {
+        const who = plan || (last && last.plan) || '';
+        if (stopped) return 'Stopping\u2026';
+        const now = phase === 'queued' ? `In line for ${who || 'your plans'}`
+          : phase === 'open' ? 'Waiting for the computer that runs your plans'
+          : who ? `${who} is working on it` : 'Asking your plans';
+        return `${now} \u00b7 ${clock(s)}. ${plans.level === 5 ? 'Level 5 can take 10 to 30 minutes; keep' : 'Keep'} this page open.`;
+      }
+      function draw() {
+        const s = Math.round((Date.now() - since) / 1000);
+        const text = onPlans ? plansWords(s)
+          : last && last.working ? `${last.name} is working \u00b7 ${s} s`
+          : s < 6 ? 'Starting a free AI agent\u2026'
+          : `Waking the agents\u2019 machine; after a quiet spell that takes up to a minute \u00b7 ${s} s`;
+        setProgress({ text, steps: last && !onPlans ? last.steps.slice(-6) : [], stop: !onPlans ? '' : stopped ? 'stopping' : 'can' });
+      }
+      return {
+        start(plansSeat = false) {
+          stopLoadingMessages();
+          this.stop();
+          onPlans = plansSeat;
+          plan = ''; phase = ''; stopped = false;
+          since = Date.now(); last = null;
+          draw();
+          tick = setInterval(draw, 1000);
+          if (!titles) {
+            titles = new Map();
+            fetch('library/index.json').then((r) => r.json())
+              .then((lib) => lib.docs.forEach((d) => titles.set(String(d.id), d.title.length > 80 ? d.title.slice(0, 80).replace(/\s+\S*$/, '') + '\u2026' : d.title))).catch(() => { titles = null; });
+          }
+        },
+        update(events) { if (tick) { last = agentSteps(events, titles || undefined); draw(); } },
+        /** On someone's own plans: the plan the gateway is asking, and queued, open or working. */
+        waitingOn(name, state) { if (name) plan = planLabel(name); phase = state || ''; if (tick) draw(); },
+        get stopped() { return stopped; },
+        /** The visitor pressed Stop waiting. */
+        halt() { if (tick && onPlans) { stopped = true; draw(); } },
+        stop() { clearInterval(tick); tick = null; },
+      };
+    })();
+
+    /* ── Attachments: the paperclip, the files picked, their upload ── */
+    let attachOn = false;      // whether attachments are taken now: by the free route, or on the visitor's own account
+    let freeAttach = ATTACH_LOCAL;   // whether the free route takes them (the server says, at load)
+    let attachments = [];      // { id, file, upload, progress, failed }
+    let attachSeq = 0;
+    let attachPlans = false;   // whether the files above were picked for, or uploaded under, someone's own plans
+
+    function setAttachNote(text) {
+      attachNote = text || '';
+      pushState();
+    }
+
+    function refreshAttach() {
+      attachOn = plans.on || freeAttach || own.on;
+      // Files go up under the sign-in that asks: one already uploaded under another goes again.
+      if (attachPlans !== plans.on) {
+        attachPlans = plans.on;
+        attachments.forEach((a) => { a.upload = null; a.progress = null; a.failed = false; });
+      }
+      pushState();
+    }
+
+    function addFiles(files) {
+      if (!attachOn || isLoading || !files.length) return;
+      const notes = [];
+      const most = plans.on ? PLANS_MAX_FILES : ATTACH_MAX_FILES, bytes = plans.on ? PLANS_MAX_BYTES : ATTACH_MAX_BYTES;
+      for (const file of files) {
+        if (attachments.length >= most) { notes.push(`At most ${most} files a message.`); break; }
+        if (file.size > bytes) { notes.push(`${file.name} is over ${bytes / 1048576} MB and was left out.`); continue; }
+        if (plans.on && attachments.reduce((n, a) => n + a.file.size, file.size) > PLANS_MAX_TOTAL) { notes.push(`${file.name} would take the files over 200 MB together and was left out.`); continue; }
+        if (!file.size) { notes.push(`${file.name} is empty and was left out.`); continue; }
+        attachments.push({ id: ++attachSeq, file, upload: null, progress: null, failed: false });
+      }
+      setAttachNote(notes.join(' '));
+      pushState();
+    }
+
+    function removeFile(id) {
+      if (isLoading) return;
+      attachments = attachments.filter((a) => a.id !== id);
+      setAttachNote('');
+    }
+
+    const ID_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (n) => ID_LETTERS[n % ID_LETTERS.length]).join('');
+
+    /** A file's type. The browser names none for many text files (Markdown, code), and a model is chosen by it. */
+    const TEXT_NAME = /\.(md|markdown|txt|log|csv|tsv|json|jsonl|ya?ml|toml|ini|xml|html?|css|jsx?|tsx?|mjs|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|php|sh|zsh|sql|r|tex|srt|vtt)$/i;
+    const typeOf = (file) => file.type || (/\.(md|markdown)$/i.test(file.name) ? 'text/markdown' : /\.csv$/i.test(file.name) ? 'text/csv'
+      : /\.json$/i.test(file.name) ? 'application/json' : TEXT_NAME.test(file.name) ? 'text/plain' : 'application/octet-stream');
+
+    /** Puts one file in the gateway's storage, under this browser's anonymous sign-in or the person's own; resolves to its id. */
+    async function uploadOne(file, onProgress) {
+      if (FREE_STUB) {
+        for (let i = 1; i <= 4; i++) { await sleep(120); onProgress(i / 4); }
+        if (/fail/i.test(file.name)) throw new Error('the stub refuses this file');
+        return randomId();
+      }
+      const bw = plans.on ? await plans.open() : await openGateway();
+      const folder = plans.on ? `uploads/${bw.auth.currentUser.uid}` : `uploads-anon/${bw.uid}`;
+      const storageSdk = await import(`${FIREBASE_SDK}firebase-storage.js`);
+      const id = randomId();
+      const task = storageSdk.uploadBytesResumable(
+        storageSdk.ref(storageSdk.getStorage(bw.app), `${folder}/${id}`),
+        file, { contentType: typeOf(file) });
+      await new Promise((resolve, reject) => {
+        task.on('state_changed', (snap) => onProgress(snap.totalBytes ? snap.bytesTransferred / snap.totalBytes : 1), reject, resolve);
+      });
+      return id;
+    }
+
+    /** Uploads what is not uploaded yet. True when every file is in; else says why and returns false. */
+    async function uploadAttachments() {
+      for (const a of attachments) {
+        if (a.upload) continue;
+        a.failed = false;
+        try {
+          a.upload = await uploadOne(a.file, (part) => { a.progress = part; pushState(); });
+        } catch (err) {
+          a.failed = true;
+          pushState();
+          const why = String(err.code || '').includes('unauthorized') ? 'attachments are not being taken right now'
+            : String(err.message || 'the upload failed').replace(/^Firebase Storage:\s*/, '').slice(0, 120);
+          setAttachNote(`Could not upload ${a.file.name}: ${why}. Nothing was sent. Remove the file or send again to retry.`);
+          return false;
+        }
+        pushState();
+      }
+      return true;
+    }
+
+    async function post(body) {
+      const res = await fetch(API_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(data.error || `Status ${res.status}`), { account: data.account });
+      return data;
+    }
+
+    /* ── The owner's own plans on the gateway ──
+       Someone with an account at the gateway can sign in with Google and have the
+       answer come from the subscriptions behind it. The sign-in is a Firebase app of its own, apart from the anonymous one, and lasts
+       for the tab. The gateway decides who may, and picks the plan; nothing here can name one. */
+    const plans = (() => {
+      const FLAG = 'wikiware:plans', LEVEL = 'wikiware:plans-level', LEVEL_DEFAULT = 4;
+      const isLevel = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
+      let level = isLevel(Number(load(LEVEL))) ? Number(load(LEVEL)) : LEVEL_DEFAULT;
+      let session = null, on = false, busy = false;
+      /** Whether this browser has used the plans before. */
+      const known = () => Boolean(GATEWAY) && (QUERY.get('plans') === '1' || load(FLAG) === true);
+
+      function open() {
+        session = session || (async () => {
+          const [appSdk, authSdk, functionsSdk, store] = await Promise.all(
+            ['app', 'auth', 'functions', 'firestore-lite'].map((name) => import(`${FIREBASE_SDK}firebase-${name}.js`)));
+          const app = appSdk.initializeApp(GATEWAY.web, GATEWAY.plansApp);
+          const auth = authSdk.initializeAuth(app, { persistence: authSdk.browserSessionPersistence, popupRedirectResolver: authSdk.browserPopupRedirectResolver });
+          await auth.authStateReady();
+          const functions = functionsSdk.getFunctions(app, 'us-central1');
+          return { app, auth, authSdk, store, db: store.getFirestore(app),
+            runTurn: functionsSdk.httpsCallable(functions, 'runTurn'), cancelTurn: functionsSdk.httpsCallable(functions, 'cancelTurn') };
+        })().catch((err) => { session = null; throw err; });
+        return session;
+      }
+      const signedIn = (s) => Boolean(s.auth.currentUser && !s.auth.currentUser.isAnonymous);
+      const words = (err) => {
+        const code = String(err.code || '');
+        if (code.endsWith('unauthorized-domain')) return `${GATEWAY.name} does not allow signing in from this address yet. In its Firebase settings, add this site under Authorized domains.`;
+        if (code.endsWith('popup-blocked')) return 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.';
+        return `The ${GATEWAY.name} sign-in did not work: ` + String(err.message || code).slice(0, 160);
+      };
+
+      /** The Google window. A click inside the box may not count as a click here in every browser: then the core asks for one. */
+      async function signIn() {
+        const s = await open();
+        if (signedIn(s)) return;
+        const popup = () => s.authSdk.signInWithPopup(s.auth, new s.authSdk.GoogleAuthProvider());
+        try { await popup(); } catch (err) {
+          if (!String(err.code || '').endsWith('popup-blocked')) throw err;
+          if (!(await ask({ title: 'Sign in with Google', text: `This opens Google\u2019s sign-in window for ${GATEWAY.name}.`, yes: 'Open the window' }))) throw Object.assign(new Error('closed'), { code: 'popup-closed' });
+          await popup();
+        }
+      }
+
+      async function use() {
+        if (busy || isLoading) return;
+        busy = true; own.draw();
+        try {
+          if (!FREE_STUB) await signIn();
+          on = true;
+          store(FLAG, true);
+        } catch (err) {
+          if (!/popup-closed|cancelled-popup/.test(String(err.code || ''))) pushMessage({ role: 'assistant', kind: 'error', content: words(err) });
+        }
+        busy = false;
+        own.draw();
+      }
+
+      return {
+        get on() { return on; },
+        get known() { return known(); },
+        /** 1 to 5 in the levels table of the person's own bridge: which model, and how hard it thinks. */
+        get level() { return level; },
+        set level(n) { if (isLevel(n)) { level = n; store(LEVEL, n); pushState(); } },
+        get busy() { return busy; },
+        use,
+        open,
+        words,
+        /** The sign-in's token, for this site's server to check who asks. Null when nobody is signed in. */
+        async token() {
+          if (FREE_STUB) return 'stub';
+          const s = await open();
+          return signedIn(s) ? s.auth.currentUser.getIdToken() : null;
+        },
+        signIn,
+        /** At load: the tab may still be signed in. Loading the SDK now also lets the pop-up open at once on a click. */
+        async start() {
+          if (!known() || FREE_STUB) return;
+          try { on = signedIn(await open()); } catch (_) { /* the button still tries */ }
+          own.draw();
+        },
+        async leave() {
+          if (!FREE_STUB) { const s = await open(); await s.authSdk.signOut(s.auth); }
+          on = false;
+        },
+      };
+    })();
+
+{{#if shares}}
+    /* ── Private links to this version (shares.js) ──
+       The server keeps the finished page at /v/<id>, and takes links only from the site's owner, by the
+       same sign-in at the gateway. The page is sent as it stands: no prompts, no conversation. */
+    (() => {
+      const dialog = $('shareDialog'), note = $('shareNote'), list = $('shareList');
+      let links = [], busy = false;
+      const address = (id) => FREE_STUB ? `${location.origin}/shared.html?v=${id}` : `${location.origin}/v/${id}`;
+      const say = (text) => { note.textContent = text || ''; };
+
+      async function ask(body) {
+        const token = await plans.token();
+        if (!token) throw Object.assign(new Error('Sign in to manage your links.'), { signIn: true });
+        const res = await fetch(API_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ share: { ...body, token } }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw Object.assign(new Error(data.error || `Status ${res.status}`), { signIn: res.status === 401 });
+        return data;
+      }
+
+      function draw() {
+        list.innerHTML = links.map((l) => `<div class="share__link">
+          <strong>${escapeHtml(l.name || 'Unnamed link')}</strong> <span>saved ${escapeHtml(new Date(l.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}</span><br>
+          <a href="${escapeHtml(address(l.id))}" target="_blank" rel="noopener">${escapeHtml(address(l.id))}</a>
+          <div class="change__foot">
+            <button type="button" class="linklike" data-do="copy" data-id="${escapeHtml(l.id)}">Copy</button>
+            <button type="button" class="linklike" data-do="save" data-id="${escapeHtml(l.id)}">Update to my current version</button>
+            <button type="button" class="linklike" data-do="off" data-id="${escapeHtml(l.id)}">Turn off</button>
+          </div></div>`).join('');
+      }
+
+      async function copy(id) {
+        try { await navigator.clipboard.writeText(address(id)); return true; } catch (_) { return false; }
+      }
+
+      /** Runs one step with the buttons held, and says what went wrong. */
+      async function step(waiting, run) {
+        if (busy) return;
+        busy = true;
+        say(waiting);
+        try { say(await run()); $('shareSignIn').hidden = true; $('shareNew').hidden = false; }
+        catch (err) {
+          const closed = /popup-closed|cancelled-popup/.test(String(err.code || ''));
+          say(closed ? '' : err.code ? plans.words(err) : err.message);
+          if (err.signIn) { $('shareSignIn').hidden = false; $('shareNew').hidden = true; }
+        }
+        busy = false;
+        draw();
+      }
+      const refresh = async () => { links = (await ask({ do: 'list' })).links; return ''; };
+
+      $('shareOpen').addEventListener('click', () => { dialog.showModal(); step('Loading your links\u2026', refresh); });
+      $('shareClose').addEventListener('click', () => dialog.close());
+      $('shareSignInButton').addEventListener('click', () => step('Waiting for the sign-in window\u2026', async () => { await plans.signIn(); return refresh(); }));
+      $('shareNew').addEventListener('submit', (e) => {
+        e.preventDefault();
+        step('Saving your version\u2026', async () => {
+          const made = await ask({ do: 'save', html: composePage(), name: $('shareName').value });
+          links = [made, ...links];
+          $('shareName').value = '';
+          return await copy(made.id) ? 'Your link is ready, and copied.' : 'Your link is ready.';
+        });
+      });
+      list.addEventListener('click', (e) => {
+        const act = e.target.dataset && e.target.dataset.do, id = e.target.dataset && e.target.dataset.id;
+        if (act === 'copy') step('', async () => await copy(id) ? 'Copied.' : 'Copying was blocked. Select the link and copy it.');
+        if (act === 'save') step('Saving your version\u2026', async () => {
+          const made = await ask({ do: 'save', id, html: composePage() });
+          links = [made, ...links.filter((l) => l.id !== id)];
+          return 'The link now opens your current version.';
+        });
+        if (act === 'off' && confirm('Turn off this link? Anyone who has it will no longer be able to open the page. This cannot be undone.')) step('Turning it off\u2026', async () => {
+          await ask({ do: 'off', id });
+          links = links.filter((l) => l.id !== id);
+          return 'The link is off.';
+        });
+      });
+    })();
+
+{{/if}}
+    /* ── An AI account of the visitor's own ──
+       account.js signs in to it and has the window that lists the accounts. The key never reaches this page: the server keeps it
+       in a cookie page scripts cannot read, and lends this page a pass good for five minutes. The window is the core's, so that a
+       changed box can ask for it but not stand in for it. */
+    const own = (() => {
+      let line = { text: '', button: '' };   // what the box shows of this
+      const account = ownAccount({
+        label: SITE.label, copilot: SITE.copilot, free: SITE.free,
+        back: '/chat.html' + (FREE_STUB ? location.search : ''),
+        pages: FREE_STUB ? { openrouter: stubPage('/openrouter-stub/auth'), copilot: stubPage('/github-stub/login/oauth/authorize') } : {},
+        changed: () => draw(),
+        problem: (words) => pushMessage({ role: 'assistant', kind: 'error', content: words }),
+      });
+      const choices = accountWindow({ copilot: SITE.copilot, gateway: GATEWAY, free: SITE.free, pick });
+      function stubPage(page) { return page + (QUERY.get('as') ? '?as=' + encodeURIComponent(QUERY.get('as')) : ''); }
+
+      function draw() {
+        line = plans.on ? { text: `Using your ${GATEWAY.name} plans, with no metered charge.`, button: 'Go back to free AI' } : account.line;
+        refreshAttach();
+        renderBar();
+      }
+
+      /** The box asks to switch: to an account, by way of the window, or back from the one in use. */
+      async function change() {
+        if (account.busy || plans.busy || isLoading) return;
+        if (plans.on) {
+          try { await plans.leave(); } catch (err) { pushMessage({ role: 'assistant', kind: 'error', content: err.message }); }
+          return draw();
+        }
+        if (account.on) return account.signOut();
+        choices.open();
+        // Loaded now, so that the click on it can open Google's window at once: later a browser may block it.
+        if (GATEWAY && !FREE_STUB) plans.open().catch(() => {});
+      }
+
+      function pick(provider) {
+        if (account.busy || plans.busy || isLoading) return;
+        if (provider === 'plans') return plans.use();
+        account.leave(provider, { draft: typeof held.draft === 'string' ? held.draft : '',
+          messages: messages.map(({ role, content, kind, by, patchId, files, opened }) => ({ role, content, kind, by, patchId, files, opened })) });
+      }
+
+      return {
+        draw,
+        change,
+        get line() { return { ...line, busy: account.busy || plans.busy }; },
+        get on() { return account.on && !plans.on; },
+        get using() { return account.using; },
+        // Known at once, before the server has answered: a signed-in visitor needs no agent woken.
+        get expected() { return account.expected; },
+        /** At load: finish a sign-in that is coming back, or see whether an earlier one still holds. */
+        async start() {
+          const { draft, messages: before } = account.luggage || {};
+          messages.push(...(Array.isArray(before) ? before : []));
+          if (draft) held.draft = draft;
+          if (messages.length || draft) renderBox(true);
+          draw();
+          await account.start();
+        },
+        /** One request on the visitor's account. */
+        async ask(request, files) {
+          const total = files.reduce((n, f) => n + f.size, 0);
+          if (total > 12 * 1024 * 1024) throw new Error(`Those files are too large together. The limit is 12 MB a message on ${account.using}.`);
+          const read = (file) => new Promise((done, fail) => {
+            const r = new FileReader();
+            r.onload = () => done(String(r.result).split(',')[1] || '');
+            r.onerror = () => fail(new Error(`${file.name} could not be read. Attach it again.`));
+            r.readAsDataURL(file);
+          });
+          const packed = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, data: await read(f) })));
+          try {
+            const data = await post({ ...request, pass: await account.pass(), files: packed, pow: await solveProofOfWork() });
+            account.spent(data.cost);
+            return data;
+          } catch (err) {
+            if (err.account === 'signin') account.lost();
+            throw err;
+          }
+        },
+      };
+    })();
+
+    /* ── Free models through the gateway ── */
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function freeError(kind, message) {
+      const err = new Error(String(message || kind).slice(0, 240));
+      err.kind = kind;
+      return err;
+    }
+
+    let gatewayReady = null;
+    /** Loads the Firebase web SDK on first use and signs this browser in to the gateway anonymously. */
+    function openGateway() {
+      gatewayReady = gatewayReady || (async () => {
+        const [appSdk, authSdk, functionsSdk, store] = await Promise.all(
+          ['app', 'auth', 'functions', 'firestore-lite'].map((name) => import(`${FIREBASE_SDK}firebase-${name}.js`)));
+        const app = appSdk.initializeApp(GATEWAY.web, GATEWAY.app);
+        const auth = authSdk.getAuth(app);
+        await auth.authStateReady();
+        if (!auth.currentUser) await authSdk.signInAnonymously(auth);
+        const functions = functionsSdk.getFunctions(app, 'us-central1');
+        return {
+          app,
+          uid: auth.currentUser.uid,
+          store,
+          db: store.getFirestore(app),
+          runTurn: functionsSdk.httpsCallable(functions, 'runTurn'),
+          cancelTurn: functionsSdk.httpsCallable(functions, 'cancelTurn'),
+        };
+      })().catch((err) => {
+        gatewayReady = null;
+        throw freeError('unavailable', err.message);
+      });
+      return gatewayReady;
+    }
+
+    /** One free seat answers the prompt on the gateway: { text, by }. Throws with .kind when it cannot.
+        `agent` ({ seat, waitMs }, from the server) asks for a harness seat: an agent with tools, which
+        takes minutes where a plain model takes seconds. */
+    async function askFreeModel(prompt, model, agent, files = [], onStarted = () => {}, onPlans = false, quick = false) {
+      if (FREE_STUB) return askFreeStub(prompt, onPlans ? 'stub/own-plan' : model, agent, files, onStarted);
+      /* Someone's own plans have no limit of this page's: a program may take up to 30 minutes, and
+         the gateway ends a run that takes too long. The last resort here is only for a run that is never closed. */
+      const limitMs = onPlans ? 40 * 60 * 1000 : agent ? agent.waitMs : quick ? QUICK_LIMIT_MS : files.length ? FREE_LIMIT_MS * 1.8 : FREE_LIMIT_MS;   // with files, up to four models may be tried inside one run
+      // On the plans: command-line programs, never the slower websites, at the level picked.
+      const peer = onPlans ? { id: 'plans', role: 'council', color: '#4f46e5', subs: 'default', surface: 'program', priority: plans.level }
+        : agent
+        ? { ...agent.seat, id: 'a', role: 'council', color: '#4f46e5' }
+        : { id: 'a', role: 'council', color: '#4f46e5', root: 'free', model };
+      const bw = onPlans ? await plans.open() : await openGateway();
+      let started;
+      try {
+        started = (await bw.runTurn({
+          prompt,
+          ...(files.length ? { attachments: files } : {}),
+          council: {
+            peers: [peer],
+            secretary: { id: 'secretary', role: 'secretary', color: '#64748b' },
+            grounding: 'off', level: 1, stop: 1,
+          },
+        })).data;
+      } catch (err) {
+        const code = String(err.code || '');
+        const refused = freeError(code.endsWith('resource-exhausted') ? 'quota' : code.endsWith('failed-precondition') ? 'refused' : 'unavailable', err.message);
+        // Which allowance ran out, as the gateway names it: visitor_runs, site_runs, site_calls, site_minutes.
+        refused.cap = err.details && typeof err.details === 'object' ? String(err.details.kind || '').slice(0, 30) : '';
+        throw refused;
+      }
+      onStarted();
+
+      const { store } = bw;
+      const turnRef = store.doc(bw.db, 'conversations', started.cid, 'turns', started.tid);
+      const giveUpAt = Date.now() + limitMs;
+      let turn = null;
+      for (;;) {
+        await sleep(2500);
+        try { turn = (await store.getDoc(turnRef)).data() || turn; } catch (_) { /* read again next time */ }
+        if (turn && (turn.status === 'done' || turn.status === 'error')) break;
+        // Its steps so far, for the visitor to watch. Never waited for, and a failure only means no steps shown.
+        if (agent) store.getDocs(store.collection(turnRef, 'events')).then((all) => agentView.update(all.docs.map((d) => d.data()))).catch(() => {});
+        if (onPlans) {
+          if (agentView.stopped) {
+            bw.cancelTurn({ cid: started.cid, tid: started.tid }).catch(() => {});
+            throw freeError('stopped', 'the visitor stopped waiting');
+          }
+          watchPlan(bw, turnRef, turn).catch(() => {});
+        }
+        if (Date.now() > giveUpAt) {
+          if (onPlans) throw freeError('timeout', 'no answer in 40 minutes');
+          bw.cancelTurn({ cid: started.cid, tid: started.tid }).catch(() => {});
+          throw freeError('timeout', `no answer in ${Math.round(limitMs / 1000)} seconds`);
+        }
+      }
+
+      // A council of one seat is not graded or synthesized: its answer is its last respond call that did
+      // not fail. An agent that was given up on leaves an event too, with whatever it had said so far.
+      const events = (await store.getDocs(store.collection(turnRef, 'events'))).docs.map((d) => d.data());
+      // With files sent, an answer from a call that went out without them is no answer: it never saw them.
+      const blind = (e) => files.length > 0 && Boolean(e.request && e.request.stripped);
+      const answer = events
+        .filter((e) => e.step === 'respond' && !blind(e) && !e.error && !e.errorKind && e.response && typeof e.response.text === 'string' && e.response.text.trim())
+        .sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
+      if (!answer) {
+        // Why the run gave nothing, as the gateway names it: timeout, runner_busy, cancelled, other.
+        const why = String(turn.errorKind || (events.filter((e) => e.errorKind).sort((a, b) => (b.seq || 0) - (a.seq || 0))[0] || {}).errorKind || '');
+        const dropped = Array.isArray(turn.dropped) && turn.dropped[0] ? String(turn.dropped[0].reason || '') : '';
+        const failure = freeError(why === 'timeout' ? 'timeout' : why === 'runner_busy' ? 'unavailable' : 'failed',
+          (events.some(blind) ? 'answered without the files' : '') || dropped || turn.error || why || 'the model gave no answer');
+        failure.withFiles = files.length > 0;
+        throw failure;
+      }
+      const to = answer.to || {};
+      const ran = String((answer.response && answer.response.model) || to.model || '').replace(/^label:/, '');
+      let by = onPlans ? (planName(answer) || 'A plan') + (ran && !/^default$/i.test(ran) ? ` on ${ran}` : '') : to.entry || to.model || model || null;
+      if (agent) {
+        // An agent seat is named by its harness and the model that drove it (the runner may have moved to another free model).
+        const harness = harnessOf(to.path, agent.seat.root);
+        const drove = (answer.response && answer.response.model) || to.model || '';
+        by = [harness, drove].filter(Boolean).join(' on ') || by;
+      }
+      return { text: answer.response.text, by, opened: Array.isArray(answer.opened) ? answer.opened.slice(0, 60) : [] };
+    }
+
+    /** Which plan a run is on and whether it has started, for the line shown while waiting. */
+    async function watchPlan(bw, turnRef, turn) {
+      const { store } = bw;
+      const events = (await store.getDocs(store.collection(turnRef, 'events'))).docs.map((d) => d.data());
+      const newest = events.filter((e) => e.bridge && (e.bridge.site || e.bridge.requestId)).sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
+      const peers = turn && turn.council && Array.isArray(turn.council.peers) ? turn.council.peers : [];
+      const asked = (peers.find((p) => p.id === 'plans') || {}).asked || {};
+      const name = (newest && newest.bridge.site) || asked.site || asked.sub || '';
+      let state = '';
+      const uid = bw.auth && bw.auth.currentUser && bw.auth.currentUser.uid;
+      if (newest && newest.bridge.requestId && uid) {
+        const request = (await store.getDoc(store.doc(bw.db, 'users', uid, 'bridge', 'v1', 'requests', String(newest.bridge.requestId))).catch(() => null));
+        state = String((request && request.data() || {}).status || '');
+      }
+      agentView.waitingOn(name, state);
+    }
+
+    /** Which agent program answered. With the auto seat the gateway picks and may move on, so the
+        answering event's path names the real one: "<runner host>/goose@<mode>/<provider>/<model>".
+        Without a path, the seat's own root names it, unless that root is "auto". */
+    function harnessOf(path, root) {
+      const found = /(?:^|\/)([A-Za-z][A-Za-z0-9-]{1,30})@[^/]*(?:\/|$)/.exec(String(path || ''));
+      if (found) return found[1];
+      const named = String(root || '').split('@')[0];
+      return named === 'auto' ? '' : named;
+    }
+
+    /** Local runs only: the dev server stands in for the gateway (?free=stub, stub-bad, stub-quota). */
+    async function askFreeStub(prompt, model, agent, files = [], onStarted = () => {}) {
+      const res = await fetch('/free-stub', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, model, mode: FREE_STUB, agent: agent ? agent.seat : null, attachments: files })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const refused = freeError(data.kind || 'unavailable', data.message);
+        refused.cap = data.cap || '';
+        throw refused;
+      }
+      onStarted();
+      // A canned run to watch (mode stub-agent-steps): one more step at a time.
+      for (const events of data.replay || []) { agentView.update(events); await sleep(700); }
+      for (const [name, state] of data.waits || []) {
+        agentView.waitingOn(name, state);
+        for (let i = 0; i < 8; i++) { await sleep(500); if (agentView.stopped) throw freeError('stopped', 'the visitor stopped waiting'); }
+      }
+      return data;
+    }
+
+    /** Why a free model gave nothing, in the visitor's terms. */
+    function freeWords(err) {
+      // The gateway's own words here offer its sign-in and key options, which this page does not have.
+      if (err.kind === 'quota' && err.cap === 'site_attach') {
+        return 'This site has taken all the attached files it can for today. Send it again without the files.';
+      }
+      if (err.kind === 'quota') {
+        const yours = err.cap ? err.cap === 'visitor_runs' : /\byou\b|\byour\b|you\u2019ve|you've/i.test(err.message || '');
+        return yours
+          ? 'You\u2019ve used today\u2019s free runs on this site. They come back at 00:00 UTC.'
+          : 'This site has used all of today\u2019s free runs. They come back at 00:00 UTC.';
+      }
+      if (err.kind === 'timeout') return 'The free model took too long to answer. Try again, or ask for something smaller.';
+      if (err.kind === 'failed' && err.withFiles) return 'No free model could read what you attached just now. Try again in a few minutes, or ask without it.';
+      if (err.kind === 'failed') return 'The free model couldn\u2019t answer that. Try again, or say it another way.';
+      return 'The free models can\u2019t be reached just now. Try again in a little while.';
+    }
+
+    /** The conversation as the server takes it: plain turns, the most recent ones. */
+    function outgoingMessages(onPlans) {
+      const said = messages.filter((m) => m.kind !== 'error');
+      if (onPlans) {
+        let room = PLANS_TALK_CHARS;
+        const kept = said.slice(-PLANS_MESSAGES).reverse();
+        const cut = kept.findIndex((m) => (room -= m.content.length) < 0);
+        return (cut > 0 ? kept.slice(0, cut) : kept).reverse().map((m) => ({ role: m.role, content: m.content }));
+      }
+      return said
+        .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }))
+        .slice(-MAX_MESSAGES);
+    }
+
+    /** What the core refuses, or asks about first, before a prompt from the box is sent. */
+    async function maySend(val) {
+      if (!val || isLoading || !base) return false;
+      if (suspended) { say({ text: 'Load your version first, or undo or reset it: then ask.' }); return false; }
+      // Where the server asks the free AI itself, a question goes without a sign-in, but not a file.
+      if (!GATEWAY && !own.on && !(SITE.free && !attachments.length)) { setAttachNote('Sign in to an account of yours below first: ' + (SITE.free ? 'free AI here can\u2019t read files.' : 'this page has no AI of its own.')); return false; }
+      if (!boxHasCode()) return true;
+      // A box with code of its own sends only what a person just asked it to: a click or a key press moments ago.
+      if (!navigator.userActivation || !navigator.userActivation.isActive) return false;
+      if ((plans.on || own.on) && !allowed.account.has(boxCode())) {
+        const yes = await ask({
+          title: `Let this box use your ${plans.on ? `${GATEWAY.name} plans` : own.using.replace(/^your /, '')}?`,
+          text: 'Your box now has code of its own, written by an AI. It is asking to send this:', what: val.slice(0, 2000), yes: 'Allow this box',
+        });
+        if (!yes) return false;
+        allowed.account.add(boxCode());
+      }
+      return !isLoading;
+    }
+
+    /** One request, from the words to the answer. `taken` is told at once whether they were accepted. */
+    async function sendPrompt(raw, taken) {
+      const val = String(raw || '').trim();
+      if (!(await maySend(val))) return taken(false);
+      const most = plans.on ? PLANS_MESSAGE_CHARS : MAX_MESSAGE_CHARS;
+      if (val.length > most || (plans.on && new TextEncoder().encode(val).length > PLANS_MESSAGE_BYTES)) {
+        const long = `That is ${val.length.toLocaleString('en-US')} characters`;
+        // An attached text file counts the same as typed text on the plans, so it is no way round there.
+        setAttachNote(plans.on ? `${long}, more than a plan's program can take in one request. Shorten it, or send it in parts.`
+          : `${long}, and ${most.toLocaleString('en-US')} fit in one message. ${attachOn ? 'Put the long part in a text file and attach it.' : 'Shorten it and send it again.'}`);
+        return taken(false);
+      }
+
+      // Attached files go up first. If one cannot, nothing is sent and the box keeps what was typed.
+      isLoading = true;
+      setAttachNote('');
+      const onOwn = own.on;
+      const onPlans = plans.on;
+      if (!onOwn && attachments.length && !(await uploadAttachments())) {
+        isLoading = false;
+        pushState();
+        return taken(false);
+      }
+      /* The gateway moves a turn's files out of the uploads as the turn starts, so a second run of
+         the same request (a retry, or the plain model after an agent) needs them uploaded again. */
+      const sent = attachments.map((a) => ({ file: a.file, upload: a.upload }));
+      const describe = () => sent.map((f) => ({ name: f.file.name, type: typeOf(f.file), size: f.file.size, upload: f.upload }));
+      const files = describe();
+      attachments = [];
+
+      taken(true);
+      held.draft = '';
+      tellBox({ type: 'event', name: 'sent' });
+      messages.push({ role: 'user', content: val, files: files.map((f) => f.name) });
+      startLoadingMessages();
+      pushState();
+      let changedPage = false;
+
+      try {
+        const request = {
+          messages: outgoingMessages(onPlans),
+          visitor: visitorId(),
+          attached: files.length,
+          ...(onPlans ? { plans: true } : {}),
+          // Some free sources don't serve Europe. Only a server that asks them itself needs to know.
+          ...(SITE.free && !GATEWAY ? { zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}),
+          // One plain model looks first and does what it can at once; an agent takes what needs the documents.
+          ...(QUERY.get('quick') === '0' ? {} : { quick: true }),
+          // What the files ask of a model, in the words of the gateway's catalog.
+          needs: [
+            ...(files.some((f) => /^image\//.test(f.type)) ? ['image'] : []),
+            ...(files.some((f) => (onPlans ? !/^image\//.test(f.type) : f.type === 'application/pdf')) ? ['file'] : []),
+          ],
+          branch: {
+            baseHash: base.hash,
+            boxHash: base.box.hash,
+            patches: branch.patches.map((p) => ({ id: p.id, ops: p.ops })),
+          },
+        };
+        if (onOwn) startLoadingMessages([`Asking a model on ${own.using}\u2026`, `Reading the ${SITE.page}\u2026`, 'Writing the answer\u2026', 'Checking the answer\u2026']);
+        else if (!GATEWAY && SITE.free) startLoadingMessages(freeMessages);
+        let data = onOwn ? await own.ask(request, sent.map((f) => f.file))
+          : await post({ ...request, free: FREE_MODE, pow: await solveProofOfWork() });
+
+        // A change built on a slower model is not ready in one request: the server
+        // hands back a token, and the same request is asked again with it.
+        const giveUpAt = Date.now() + PENDING_LIMIT_MS;
+        while (data.type === 'pending') {
+          if (Date.now() > giveUpAt) throw new Error('That change is taking too long. Try again in a few minutes.');
+          startLoadingMessages(buildingMessages);
+          data = await post({ ...request, pending: data.token });
+        }
+
+        // A change for a free model: the server hands back the prompt and a signed ticket,
+        // this browser takes the prompt to the gateway, and brings the answer back to be
+        // checked. An answer that does not fit the page gets one more try, on the same model
+        // with what was wrong spelled out: a model that answered once will answer again, and
+        // the next one down the list may not answer at all.
+        let plainAt = 0, plainRuns = 0;   // where in the list of plain free models this request is, and runs spent on them
+        let mended = false;
+        for (;;) {
+        while (data.type === 'ask') {
+          // The model asked to open documents from the library before answering: say which.
+          const reading = Array.isArray(data.reading) ? data.reading.map((d) => String(d.title || d.id)) : [];
+          startLoadingMessages(reading.length
+            ? [`Opening ${reading.length === 1 ? 'one part' : reading.length + ' parts'} of the library or this site\u2019s own code: ${reading.join('; ')}\u2026`,
+              'A free model is reading what it opened\u2026', 'Writing the answer\u2026']
+            : Array.isArray(data.linked) && data.linked.length
+            ? [`Reading ${data.linked.map(String).join(' and ')}\u2026`, `Comparing it with the ${SITE.page}\u2026`, 'Writing the answer\u2026']
+            : freeMessages);
+          // An agent seat (a free harness with tools) when the server asks for one.
+          const agent = data.agent && data.agent.seat && typeof data.agent.seat === 'object'
+            ? { seat: data.agent.seat, waitMs: Math.max(30000, Math.min(300000, Number(data.agent.waitMs) || 240000)) } : null;
+          const models = Array.isArray(data.models) ? data.models : [];
+          const model = FREE_MODEL || models[Math.min(plainAt, models.length - 1)];
+          if (!agent) plainRuns += 1;
+          let got;
+          const askedAt = Date.now();
+          try {
+            for (const f of sent) {
+              if (f.upload) continue;
+              startLoadingMessages(['Sending your files again\u2026']);
+              try { f.upload = await uploadOne(f.file, () => {}); }
+              catch (err) { throw freeError('upload', `could not upload ${f.file.name} again`); }
+            }
+            if (agent || data.plans) agentView.start(data.plans === true);
+            got = await askFreeModel(data.prompt, model, agent, describe(), () => sent.forEach((f) => { f.upload = null; }), data.plans === true, data.quick === true);
+          } catch (err) {
+            if (err.kind === 'upload') {
+              post({ ...request, settle: { ticket: data.ticket, failed: `upload: ${err.message}` } }).catch(() => {});
+              throw new Error('Your files could not be sent again. Attach them and ask once more.');
+            }
+            const why = `${err.kind || 'error'}: ${err.message}`.slice(0, 300);
+            console.warn(`[wikiware] free ${agent ? 'agent' : 'model'}:`, why);
+            // No agent seat to be had: the same request goes to a plain free model instead.
+            // That includes the site having used the day's agent minutes, which only agents spend.
+            // Not when the visitor or the site is out of runs or model calls (a plain run is refused too), and not
+            // after a full wait (a second wait is worse than being asked to try again).
+            // On someone's own plans: say what the gateway said, and leave going back to free AI to them.
+            if (data.plans) {
+              post({ ...request, settle: { ticket: data.ticket, failed: why } }).catch(() => {});
+              if (err.kind === 'stopped') throw new Error('Stopped. Nothing was changed. Ask again, or go back to free AI.');
+              throw new Error(err.kind === 'timeout' ? 'Your plans took too long to answer. Try again, or go back to free AI.'
+                : `Your plans gave no answer: ${err.message}`);
+            }
+            if (data.quick && err.kind !== 'quota') {
+              // Another plain model once, then the agent.
+              if (!FREE_MODEL && plainRuns < 2 && plainAt < models.length - 1) { plainAt += 1; continue; }
+              post({ ...request, settle: { ticket: data.ticket, failed: why } }).catch(() => {});
+              data = await post({ ...request, quick: false, free: FREE_MODE, pow: await solveProofOfWork() });
+              continue;
+            }
+            const agentCapOnly = err.kind === 'quota' && err.cap === 'site_minutes';
+            if (err.cap === 'site_attach') throw new Error(freeWords(err));
+            if (agent && err.kind !== 'timeout' && (err.kind !== 'quota' || agentCapOnly)) {
+              post({ ...request, settle: { ticket: data.ticket, failed: why } }).catch(() => {});
+              data = await post({ ...request, free: FREE_MODE, agentFailed: why, pow: await solveProofOfWork() });
+              continue;
+            }
+            // A plain model that is down or gave nothing: the next one on the list, three runs in all.
+            if (!agent && !FREE_MODEL && (err.kind === 'failed' || err.kind === 'unavailable') && plainAt < models.length - 1 && plainRuns < 3) {
+              plainAt += 1;
+              continue;
+            }
+            if (agent) {
+              post({ ...request, settle: { ticket: data.ticket, failed: why } }).catch(() => {});
+              throw new Error(err.kind === 'timeout'
+                ? 'The free agent took too long to answer. Try again, or ask for something smaller.'
+                : freeWords(err));
+            }
+            if (data.fallback) {
+              data = await post({ ...request, free: false, freeFailed: why, pow: await solveProofOfWork() });
+              break;
+            }
+            post({ ...request, settle: { ticket: data.ticket, failed: why } }).catch(() => {});
+            throw new Error(freeWords(err));
+          }
+          // Something else answered in the asked model's place, so that one is down: if this answer is turned back, ask the next.
+          if (!agent && model && got.by && !String(got.by).includes(model.split('/').pop().replace(/:free$/, ''))) plainAt += 1;
+          data = await post({ ...request, settle: { ticket: data.ticket, text: got.text, by: got.by, opened: got.opened || [], tookMs: Date.now() - askedAt } });
+        }
+
+        /* A change that brings a script is run once on trial. If it stops with an error the page takes it back
+           and asks once more, saying what the error was; a second failure stays, with the usual notice. */
+        if (data.type === 'patch' && !mended && data.patch && Array.isArray(data.patch.ops) && data.patch.ops.some((op) => op.type === 'js')) {
+          const trial = { id: data.patch.id, ops: data.patch.ops };
+          const failed = await new Promise((done) => {
+            onScriptError = done;
+            branch.patches.push(trial);
+            if (trial.ops.some((op) => placeOf(op) === 'box')) boxOff = false;
+            render();
+            setTimeout(() => done(null), 2500);
+          });
+          onScriptError = null;
+          branch.patches = branch.patches.filter((p) => p !== trial);
+          if (failed) {
+            mended = true;
+            console.warn('[wikiware] change stopped with an error, asking again:', failed);
+            render();
+            startLoadingMessages(['That change hit an error when it ran. Fixing it\u2026']);
+            plainRuns = 0;
+            const again = { ...request, broke: failed.slice(0, 200) };
+            try {
+              data = onOwn ? await own.ask(again, sent.map((f) => f.file)) : await post({ ...again, free: FREE_MODE, pow: await solveProofOfWork() });
+              continue;
+            } catch (err) { console.warn('[wikiware] could not ask again:', err.message); }
+          }
+        }
+        break;
+        }
+
+        if (data.type === 'patch') {
+          if (data.patch && Array.isArray(data.patch.ops) && data.patch.ops.length) {
+            const patch = { id: data.patch.id, ops: data.patch.ops, prompt: val, reply: data.reply, by: data.by || null, at: Date.now() };
+            branch.patches.push(patch);
+            saveBranch();
+            lastPatchId = patch.id;
+            const inBox = patch.ops.some((op) => placeOf(op) === 'box');
+            if (inBox) boxOff = false;
+            note = null;
+            render();
+            if (inBox) checkBox();
+            messages.push({ role: 'assistant', kind: 'patch', patchId: patch.id, content: data.reply });
+            changedPage = true;
+          } else {
+            messages.push({ role: 'assistant', kind: 'note', content: data.reply || 'Nothing was changed.' });
+          }
+        } else {
+          messages.push({ role: 'assistant', content: data.response || "No text return found in payload.", by: data.by || null,
+            opened: Array.isArray(data.opened) ? data.opened.slice(0, 6) : [] });
+        }
+      } catch (err) {
+        messages.push({ role: 'assistant', kind: 'error', content: err.message });
+      } finally {
+        isLoading = false;
+        stopLoadingMessages();
+        agentView.stop();
+        progress = null;
+        pushState();
+        tellBox({ type: 'event', name: 'answered', detail: { changedPage } });
+      }
+    }
+
+    /* ─────────────────────────────────────────────────────── *
+     *  Start: read the published page, lay the branch over it *
+     * ─────────────────────────────────────────────────────── */
+    async function sha256Hex16(text) {
+      const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+      return Array.from(bytes.slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function readSavedBranch() {
+      const saved = load(BRANCH_KEY);
+      const patches = (saved && Array.isArray(saved.patches) ? saved.patches : []).filter((p) =>
+        p && typeof p.id === 'string' && Array.isArray(p.ops) && p.ops.every((op) =>
+          op && (((op.type === 'css' || op.type === 'js') && typeof op.code === 'string') ||
+            (op.type === 'replace' && typeof op.find === 'string' && typeof op.replace === 'string'))));
+      return { patches };
+    }
+
+    if (window.matchMedia('(prefers-color-scheme: dark)').matches) root.setAttribute('data-theme', 'dark');
+
+    async function read(address) {
+      const res = await fetch(address, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`Status ${res.status}`);
+      return res.text();
+    }
+
+    (async function start() {
+      try {
+        const [source, boxSource, passages] = await Promise.all([read('site.html'), read('box.html'),
+          SITE.story ? read('story.json').then(JSON.parse).catch(() => null) : null]);   // the site works without it
+        if (passages) useStory(passages);
+        base = { source, hash: await sha256Hex16(source), box: { source: boxSource, hash: await sha256Hex16(boxSource) } };
+        branch = readSavedBranch();
+        saved = load(SAVED_KEY) || {};
+        // A version that hung this browser last time is not run again unasked. ?published=1 asks for the same.
+        if (branch.patches.length && (load(STARTING_KEY) === true || QUERY.get('published') === '1')) {
+          suspended = true;
+          if (load(STARTING_KEY) === true) note = { text: 'Your version did not finish loading last time, so this is the published site. Your changes are kept.' };
+        }
+        render();
+        // Whether this site takes attachments now (it does while its agent seats are on).
+        post({ hello: true }).then((hello) => {
+          freeAttach = ATTACH_LOCAL || hello.attach === true;
+          refreshAttach();
+          if (!own.expected) agentWake.at(hello.wake);
+        }).catch(() => {});
+        await own.start();
+        plans.start();
+      } catch (err) {
+        console.error('Error loading the page:', err);
+        say({ text: 'The page could not be loaded. Try reloading.' });
+      }
+    })();
+  </script>
+</body>
+
+</html>
