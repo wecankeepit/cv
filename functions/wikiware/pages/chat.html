@@ -619,6 +619,28 @@
         if (stop) stop();
         if (e.data.on) point();
       });
+{{#if harness}}
+      /* What a visitor sees, in one number: place, words, colors and type of all that shows. The core compares it with another version's. */
+      const looks = () => {
+        let n = 5381;
+        const add = (text) => { for (let i = 0; i < text.length; i++) n = (Math.imul(n, 33) ^ text.charCodeAt(i)) >>> 0; };
+        for (const el of [...document.body.querySelectorAll('*')].slice(0, 20000)) {
+          const b = el.getBoundingClientRect();
+          if (!b.width || !b.height) continue;
+          const s = getComputedStyle(el);
+          if (s.visibility !== 'visible' || s.opacity === '0') continue;
+          const words = [...el.childNodes].filter((c) => c.nodeType === 3).map((c) => c.data.trim()).join(' ');
+          add([Math.round(b.left + window.scrollX), Math.round(b.top + window.scrollY), Math.round(b.width), Math.round(b.height), words, words && s.color,
+            words && s.textDecorationLine, words && s.fontFamily, words && s.fontSize, words && s.fontWeight, words && s.fontStyle, s.backgroundColor, s.backgroundImage,
+            s.boxShadow, s.borderTop, s.borderBottom, s.borderLeft, s.borderRadius, s.opacity, s.transform, s.filter, s.fill, el.currentSrc || ''].join('|'));
+        }
+        add(getComputedStyle(document.body).backgroundColor + getComputedStyle(document.documentElement).backgroundColor);
+        return { sum: n, under: [window.innerWidth, document.documentElement.getAttribute('data-theme')].join() };
+      };
+      window.addEventListener('message', (e) => {
+        if (e.data && e.data.wikiware === 1 && e.data.type === 'looks') post({ type: 'looks', id: e.data.id, ...looks() });
+      });
+{{/if}}
       const restore = () => { if (state.scroll) window.scrollTo(0, state.scroll); };
       const theme = () => post({ type: 'theme', theme: document.documentElement.getAttribute('data-theme'), mode: document.documentElement.getAttribute('data-theme-mode') });
       document.addEventListener('DOMContentLoaded', () => {
@@ -924,6 +946,9 @@
         pushState();
         tellBox({ type: 'event', name: 'pointed' });
       }
+{{#if harness}}
+      if (m.type === 'looks') workbench.seen(m);
+{{/if}}
       if (m.type === 'scroll' && typeof m.y === 'number') frameState.scroll = m.y;
       if (m.type === 'theme') {
         if (['auto', 'light', 'dark'].includes(m.mode)) frameState.themeMode = m.mode;
@@ -2028,8 +2053,26 @@
         }).finally(() => { onScriptError = null; });
       }
 
-      /** Works on a wish. `before` is what the visitor had when they asked; `said` the message that told them of the quick change `quick`, if there is one. */
-      async function improve({ wish, before, quick, said }) {
+      /* A coding AI reports to a programmer, often file by file. The box shows the first line, so that must mean something to a visitor. */
+      const words = (reply) => (reply && !/^[^\n]*(:\s*$|\.(html|css|m?js|json|md)\b)/m.test(reply.trim().split('\n')[0]) ? reply : ['A coding AI made this version.', reply].filter(Boolean).join('\n\n'));
+
+      /* How the page looks now: { sum, under }, or null when it doesn't say. */
+      let asking = 0;
+      const waiting = new Map();
+      function looks() {
+        const id = ++asking, inside = boxFrame.contentWindow;
+        return new Promise((done) => {
+          waiting.set(id, done);
+          setTimeout(done, 1500, null);
+          for (let i = 0; inside && i < inside.length; i++) inside[i].postMessage({ wikiware: 1, type: 'looks', id }, '*');
+        }).finally(() => waiting.delete(id));
+      }
+      function seen(m) { const done = waiting.get(m.id); if (done) done({ sum: m.sum, under: m.under }); }
+      const same = (a, b) => Boolean(a && b && a.under === b.under && a.sum === b.sum);
+      const differ = (a, b) => Boolean(a && b && a.under === b.under && a.sum !== b.sum);
+
+      /** Works on a wish. `before` is what the visitor had when they asked, `looked` how that looked; `said` the message that told them of the quick change `quick`, if there is one. */
+      async function improve({ wish, before, looked, quick, said }) {
         if (!wanted) return;
         harness.stop();
         const mine = ++turn;
@@ -2044,13 +2087,16 @@
           const taken = carrying.carry(got.step, { page: [page], read: () => source });
           const ops = carrying.replaces(got.step, page, applyReplaces(base.source, before));
           const left = got.step ? carrying.sayLeft(ops ? [page] : [], taken.left.filter((x) => x.path !== page)) : '';
-          if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { console.warn('[wikiware] the harness made nothing this page can show', left); return; }
+          if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { console.warn('[wikiware] the harness made nothing this page can show', left); if (got.step) harness.rate(got.id, false); return; }
           while (isLoading) await new Promise((r) => setTimeout(r, 500));
           if (mine !== turn || (quick && !branch.patches.some((p) => p.id === id))) return;   // undone, or asked for something else meanwhile
           const better = { id, ops: ops.map((op) => ({ type: 'replace', ...op })), prompt: wish, by: `${got.by.harness} on ${got.by.model}`, at: Date.now(),
-            reply: [got.reply || 'Changed the page.', got.cut && 'It ran out of time, so this may be unfinished.', left].filter(Boolean).join('\n\n') };
-          if (!put(id, better)) return;
+            reply: [words(got.reply), got.cut && 'It ran out of time, so this may be unfinished.', left].filter(Boolean).join('\n\n') };
+          const first = await looked, quickly = quick && await looks();
+          if (!put(id, better)) return harness.rate(got.id, false);
           const wrong = await trial();
+          // A coding AI can call a change done that nobody sees. A quick version that does show something is then the better one.
+          const nothing = !wrong && differ(first, quickly) && same(first, await looks());
           const use = (patch, words) => {
             Object.assign(said, { kind: 'patch', patchId: id, content: words, html: undefined });
             saveBranch();
@@ -2059,21 +2105,25 @@
             // After the state, so the box finds the change in it. Only while nothing newer was said.
             if (said === messages.at(-1)) queueMicrotask(() => tellBox({ type: 'event', name: 'redone', detail: { patchId: id, text: words } }));
           };
-          if (wrong) {
-            console.warn('[wikiware] the harness\'s change stopped with an error:', wrong);
+          if (wrong || nothing) {
+            console.warn('[wikiware] the harness\'s change', wrong ? `stopped with an error: ${wrong}` : 'changes nothing that shows');
+            harness.rate(got.id, false);
             branch.patches = quick ? branch.patches.map((p) => (p.id === id ? quick : p)) : branch.patches.filter((p) => p.id !== id);
             return render();
           }
           use(better, better.reply);
+          // The gateway counts one word per run, so the visitor gets a moment to think better of it.
+          setTimeout(() => harness.rate(got.id, branch.patches.includes(better)), 30000);
           if (quick) say({ text: 'You are now looking at a coding AI\u2019s version of this change.', button: 'Go back to the quick version', act: () => {
             say(null);
             if (put(id, quick)) use(quick, quick.reply);
           } });
         } catch (err) {
           console.warn(`[wikiware] harness, ${err.kind || 'error'}:`, err.message);
+          if (mine === turn && quick && !['stopped', 'unsupported'].includes(err.kind)) say({ text: 'A coding AI also tried this change and didn\u2019t finish. You are looking at the quick version.' });
         } finally { if (mine === turn) show(false); }
       }
-      return { improve };
+      return { improve, looks, seen };
     })();
 {{/if}}
 
@@ -2117,7 +2167,7 @@
       pushState();
       let changedPage = false;
 {{#if harness}}
-      const before = branch.patches.slice();
+      const before = branch.patches.slice(), looked = workbench.looks();
       const asked = messages.filter((m) => m.role === 'user');   // with this request last
       let improve = null;
 {{/if}}
@@ -2318,7 +2368,7 @@
         // On free AI only: someone's own account or plans have a model of their choice, and attached files stay here.
         if (improve && !onOwn && !onPlans && !own.carries && !files.length) {
           const point = asked.at(-1).target, talk = asked.slice(-4, -1).map((m) => `- ${m.content.slice(0, 500)}`);
-          workbench.improve({ ...improve, before, wish: [val, point && `(They pointed at this part of the page: ${point.about})`,
+          workbench.improve({ ...improve, before, looked, wish: [val, point && `(They pointed at this part of the page: ${point.about})`,
             talk.length && `(Before that, in the same conversation, they wrote:\n${talk.join('\n')})`].filter(Boolean).join('\n\n') });
         }
 {{/if}}

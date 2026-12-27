@@ -3,6 +3,8 @@
 **The page a visitor sees is one file: `frontend/site/page.html`.** Its `<style>` holds the look, light and dark, wide and narrow; its
 `<script>`s hold the behavior. Most changes to the page are made there and nowhere else.
 
+A change to the page needs nothing installed, built or tested: the file is read as it is. Colors must stay readable in light and in dark.
+
 **The words of the CV** are in `sample/google-doc.html`, a Google Doc as Google publishes it. The build puts them where `<!--CV-->` stands in
 the page. There are no `h1` or `h2` tags in it: every element has a class such as `c1`, whose rule sets its size and color. The build marks
 the parts, so styles and scripts of the page can find them:

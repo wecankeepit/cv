@@ -8,11 +8,12 @@
  *   const harness = harnessIn(frame, { address: "https://gateway.example/work-on.html", repo: "owner/name" });
  *   await harness.can()                    whether this browser can run one; nothing large is fetched for the answer
  *   await harness.work({ wish, commit, patch, ticket, say: (words) => {} })
- *   -> { reply, step, patch, commit, by, seconds, calls, cut }        step: this wish alone; patch: everything against the commit
+ *   -> { id, reply, step, patch, commit, by, seconds, calls, cut }        step: this wish alone; patch: everything against the commit
  *   `ticket`, from the site's server (server/free.js, workTicket), is optional: with one, the harness may use the gateway's own free models.
+ *   harness.rate(id, good)                 tells the gateway once whether the visitor got something from that work, for its ranking
  *   harness.stop()                         ends the work: work() then fails with kind "stopped"
  */
-function harnessIn(frame, { address, repo, wait = 15000, limit = 8 * 60 * 1000 }) {
+function harnessIn(frame, { address, repo, wait = 15000, limit = 15 * 60 * 1000 }) {
   const home = new URL(address).origin;
   let ready = null, current = null, count = 0;
   const tell = (m) => frame.contentWindow && frame.contentWindow.postMessage(m, home);
@@ -60,5 +61,7 @@ function harnessIn(frame, { address, repo, wait = 15000, limit = 8 * 60 * 1000 }
     });
   }
 
-  return { can, work, stop };
+  const rate = (id, good) => tell({ type: 'bw-outcome', id, good });
+
+  return { can, work, rate, stop };
 }
