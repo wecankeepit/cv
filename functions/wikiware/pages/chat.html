@@ -17,11 +17,15 @@
   <title>{{title}}</title>
   <!-- What a frame here may show: this site, and the gateway's sign-in if it has one. So changed code cannot carry words off by
        sending its own frame to another address. -->
-  <meta http-equiv="Content-Security-Policy" content="frame-src 'self'{{#if gateway}} https://{{gateway.web.authDomain}} https://apis.google.com https://accounts.google.com{{/if}}; object-src 'none'; base-uri 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'self'{{#if gateway}} https://{{gateway.web.authDomain}} https://apis.google.com https://accounts.google.com{{/if}}{{#if harness}} {{harness.origin}}{{/if}}; object-src 'none'; base-uri 'none'" />
   <script src="marked.min.js"></script>
   <script src="visit.js"></script>
   <script src="account.js"></script>
   <script src="story.js"></script>
+{{#if harness}}
+  <script src="carry.js"></script>
+  <script src="harness.js"></script>
+{{/if}}
   <style>
     :root {
       --bg-primary: #ffffff;
@@ -108,6 +112,20 @@
       flex-basis: 100%;
       margin: 0;
       color: var(--text-secondary);
+    }
+
+    .bar__work {
+      flex-basis: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .bar__work iframe {
+      flex: 1;
+      min-width: 0;
+      height: 54px;
+      border: 0;
     }
 
     .linklike {
@@ -273,6 +291,12 @@
     <button type="button" class="linklike" id="resetBranch">Reset to published</button>
     <p class="bar__note" id="barNote" role="status" hidden><span id="barNoteText"></span>
       <button type="button" class="linklike" id="barNoteButton" hidden></button></p>
+{{#if harness}}
+    <div class="bar__work" id="workbench" hidden>
+      <iframe id="workFrame" title="What the coding AI is doing"></iframe>
+      <button type="button" class="linklike" id="workStop">Stop</button>
+    </div>
+{{/if}}
   </div>
 
   <iframe id="box" title="The page and the box you change it with"></iframe>
@@ -437,11 +461,11 @@
     }
 
     /** A document with the visitor's changes in it, as plain HTML. */
-    function compose(source, place, missed) {
-      let html = applyReplaces(source, branch.patches, missed, place);
+    function compose(source, place, missed, patches = branch.patches) {
+      let html = applyReplaces(source, patches, missed, place);
       const css = [];
       const js = [];
-      for (const patch of branch.patches) {
+      for (const patch of patches) {
         for (const op of patch.ops) {
           if (placeOf(op) !== place) continue;
           if (op.type === 'css') css.push(`<style data-wikiware-change="${patch.id}">\n${op.code.replace(/<\/style/gi, '<\\/style')}\n</style>`);
@@ -980,7 +1004,7 @@
 
     function renderBar() {
       const n = branch.patches.length;
-      $('bar').hidden = n === 0 && !note;
+      $('bar').hidden = n === 0 && !note{{#if harness}} && $('workbench').hidden{{/if}};
       $('barLabel').textContent = suspended ? 'The published site' : n ? `Your version \u00b7 ${n} change${n === 1 ? '' : 's'}` : '';
       $('loadMine').hidden = !suspended;
       for (const id of ['seeChanges', 'undoLast', 'resetBranch']) $(id).hidden = n === 0;
@@ -1963,6 +1987,96 @@
       return !isLoading;
     }
 
+{{#if harness}}
+    /* ─────────────────────────────────────────────────────── *
+     *  A coding harness on the site's public code             *
+     *  Its frame fetches the public repository, and the best  *
+     *  free harness and model of the day work on it there, in *
+     *  this browser. The quick change shows meanwhile; what   *
+     *  the harness made takes its place, as the same change.  *
+     * ─────────────────────────────────────────────────────── */
+    const workbench = (() => {
+      const { address, repo, page, on, tickets } = SITE.harness;
+      const wanted = QUERY.has('harness') ? QUERY.get('harness') !== '0' : on;
+      const harness = harnessIn($('workFrame'), { address, repo });
+      let turn = 0;   // a newer wish ends the work on the one before
+      const show = (yes) => { $('workbench').hidden = !yes; renderBar(); };
+      const get = async (url, headers) => {
+        const res = await fetch(url, { headers });
+        if (!res.ok) throw new Error(`${new URL(url).hostname} answered ${res.status}`);
+        return res.text();
+      };
+      $('workStop').addEventListener('click', () => harness.stop());
+
+      /** Puts these changes in the place of the change `id`, and says whether everything after it still fits. */
+      function put(id, patch) {
+        const lost = () => { const missed = new Set(); composePage(missed); return missed.size; };
+        const before = branch.patches, was = lost();
+        const at = before.findIndex((p) => p.id === id);
+        branch.patches = at < 0 ? [...before, patch] : before.map((p, i) => (i === at ? patch : p));
+        if (lost() <= was) return true;
+        branch.patches = before;
+        return false;
+      }
+
+      /** Shows it, and answers the error its scripts stopped with, or null. */
+      function trial() {
+        return new Promise((done) => {
+          onScriptError = done;
+          render();
+          setTimeout(() => done(null), 2500);
+        }).finally(() => { onScriptError = null; });
+      }
+
+      /** Works on a wish. `before` is what the visitor had when they asked; `said` the message that told them of the quick change `quick`, if there is one. */
+      async function improve({ wish, before, quick, said }) {
+        if (!wanted) return;
+        harness.stop();
+        const mine = ++turn;
+        const id = quick ? quick.id : `h${Date.now().toString(36)}`;
+        try {
+          show(true);
+          if (!(await harness.can())) return;
+          const commit = (await get(`https://api.github.com/repos/${repo}/commits/HEAD`, { Accept: 'application/vnd.github.sha' })).trim();
+          const source = await get(`https://raw.githubusercontent.com/${repo}/${commit}/${page}`);
+          const { ticket } = tickets ? await post({ workTicket: true, pow: await solveProofOfWork() }).catch(() => ({})) : {};
+          const got = await harness.work({ wish, commit, ticket, patch: carrying.whole(page, source, compose(source, 'page', null, before)) });
+          const taken = carrying.carry(got.step, { page: [page], read: () => source });
+          const ops = carrying.replaces(got.step, page, applyReplaces(base.source, before));
+          const left = got.step ? carrying.sayLeft(ops ? [page] : [], taken.left.filter((x) => x.path !== page)) : '';
+          if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { console.warn('[wikiware] the harness made nothing this page can show', left); return; }
+          while (isLoading) await new Promise((r) => setTimeout(r, 500));
+          if (mine !== turn || (quick && !branch.patches.some((p) => p.id === id))) return;   // undone, or asked for something else meanwhile
+          const better = { id, ops: ops.map((op) => ({ type: 'replace', ...op })), prompt: wish, by: `${got.by.harness} on ${got.by.model}`, at: Date.now(),
+            reply: [got.reply || 'Changed the page.', got.cut && 'It ran out of time, so this may be unfinished.', left].filter(Boolean).join('\n\n') };
+          if (!put(id, better)) return;
+          const wrong = await trial();
+          const use = (patch, words) => {
+            Object.assign(said, { kind: 'patch', patchId: id, content: words, html: undefined });
+            saveBranch();
+            render();
+            pushState();
+            // After the state, so the box finds the change in it. Only while nothing newer was said.
+            if (said === messages.at(-1)) queueMicrotask(() => tellBox({ type: 'event', name: 'redone', detail: { patchId: id, text: words } }));
+          };
+          if (wrong) {
+            console.warn('[wikiware] the harness\'s change stopped with an error:', wrong);
+            branch.patches = quick ? branch.patches.map((p) => (p.id === id ? quick : p)) : branch.patches.filter((p) => p.id !== id);
+            return render();
+          }
+          use(better, better.reply);
+          if (quick) say({ text: 'You are now looking at a coding AI\u2019s version of this change.', button: 'Go back to the quick version', act: () => {
+            say(null);
+            if (put(id, quick)) use(quick, quick.reply);
+          } });
+        } catch (err) {
+          console.warn(`[wikiware] harness, ${err.kind || 'error'}:`, err.message);
+        } finally { if (mine === turn) show(false); }
+      }
+      return { improve };
+    })();
+{{/if}}
+
     /** One request, from the words to the answer. `taken` is told at once whether they were accepted. */
     async function sendPrompt(raw, taken) {
       const val = String(raw || '').trim();
@@ -2002,6 +2116,11 @@
       startLoadingMessages();
       pushState();
       let changedPage = false;
+{{#if harness}}
+      const before = branch.patches.slice();
+      const asked = messages.filter((m) => m.role === 'user');   // with this request last
+      let improve = null;
+{{/if}}
 
       try {
         const request = {
@@ -2172,8 +2291,15 @@
             if (inBox) checkBox();
             messages.push({ role: 'assistant', kind: 'patch', patchId: patch.id, content: data.reply });
             changedPage = true;
+{{#if harness}}
+            // A change to the box is the box's own business: the harness works on the page.
+            if (!inBox) improve = { quick: patch, said: messages.at(-1) };
+{{/if}}
           } else {
             messages.push({ role: 'assistant', kind: 'note', content: data.reply || 'Nothing was changed.' });
+{{#if harness}}
+            improve = { quick: null, said: messages.at(-1) };
+{{/if}}
           }
         } else {
           messages.push({ role: 'assistant', content: data.response || "No text return found in payload.", by: data.by || null,
@@ -2188,6 +2314,14 @@
         progress = null;
         pushState();
         queueMicrotask(() => tellBox({ type: 'event', name: 'answered', detail: { changedPage } }));   // after the state, so the box finds the answer in it
+{{#if harness}}
+        // On free AI only: someone's own account or plans have a model of their choice, and attached files stay here.
+        if (improve && !onOwn && !onPlans && !own.carries && !files.length) {
+          const point = asked.at(-1).target, talk = asked.slice(-4, -1).map((m) => `- ${m.content.slice(0, 500)}`);
+          workbench.improve({ ...improve, before, wish: [val, point && `(They pointed at this part of the page: ${point.about})`,
+            talk.length && `(Before that, in the same conversation, they wrote:\n${talk.join('\n')})`].filter(Boolean).join('\n\n') });
+        }
+{{/if}}
       }
     }
 

@@ -24,6 +24,7 @@ works, answers are canned, and nothing is charged.
 - `free.js`, `json.js`, `record.js`, `secret.js`: which free models to ask, reading what a model writes, the record of a turn, the server's secret
 - `web.js`, `webpages.js`, `pictures.js`, `claims.js`, `limits.js`: what a model may look up outside the site (a search of the web without a key, a public page, pictures anyone may use from Wikimedia Commons), claims nothing backs, limits
 - `gateway.js`: for a site with a gateway to free models. The sample has none.
+- `pages/harness.js`, `pages/carry.js`: a coding harness on the public copy of the site's code, in the visitor's browser, and its changes taken over to the page
 - `story.js`, `pages/story.js`: how the site came to be, from a list of passages, behind small question marks
 - `build.mjs`: makes the site's pages from the engine and the settings
 - `sample/`: the sample page and its settings

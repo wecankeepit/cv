@@ -967,17 +967,22 @@ localStorage, fetch, alert, confirm and prompt do not work here. The sign-ins, s
     $('foldTalk').addEventListener('click', () => view.fold());
 
     wikiware.on('sent', () => { last = { text: '', undo: '' }; view.show(); });
+    const firstLine = (text) => {
+      const first = String(text || '').replace(/[*_`#>]/g, '').trim().split('\n')[0];
+      return first.length > 160 ? first.slice(0, 157) + '\u2026' : first;
+    };
     /* A change is looked at on the page. An answer is read below it. */
     wikiware.on('answered', ({ changedPage }) => {
       const said = state.messages[state.messages.length - 1] || {};
-      const first = String(said.text || '').replace(/[*_`#>]/g, '').trim().split('\n')[0];
-      last = { text: changedPage || view.folded || said.kind === 'error' ? (first.length > 160 ? first.slice(0, 157) + '\u2026' : first) : '', undo: changedPage ? said.patchId || '' : '' };
+      last = { text: changedPage || view.folded || said.kind === 'error' ? firstLine(said.text) : '', undo: changedPage ? said.patchId || '' : '' };
       drawSay();
       if (changedPage) view.page();
       else if (!view.folded) view.conversation();
       view.news();
       if (view.open && matchMedia('(pointer: fine)').matches) chatInput.focus({ preventScroll: true });
     });
+    /* The last change was made anew, by a coding AI that took longer. */
+    wikiware.on('redone', ({ patchId, text }) => { last = { text: firstLine(text), undo: patchId }; drawSay(); view.news(); });
     wikiware.on('notice', () => view.news());
     wikiware.on('pointed', () => { if (view.open) chatInput.focus({ preventScroll: true }); });
 

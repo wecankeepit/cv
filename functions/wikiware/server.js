@@ -30,7 +30,7 @@ const web = require("./web");
 const claims = require("./claims");
 const record = require("./record");
 const { parseJson, mendLineBreaks } = require("./json");
-const { choose: chooseFreeModels, catalog: loadFreeCatalog, fromFirestore, member, asker: freeAsker, UsedUp, AVOID: FREE_AVOID, QUICK_FIRST, CAREFUL_FIRST: LINKED_FIRST } = require("./free");
+const { choose: chooseFreeModels, catalog: loadFreeCatalog, fromFirestore, member, workTicket, asker: freeAsker, UsedUp, AVOID: FREE_AVOID, QUICK_FIRST, CAREFUL_FIRST: LINKED_FIRST } = require("./free");
 
 const MODEL_NAME = "gemini-3-flash-preview";
 const { site: SITE, words: W, instructions: P, marks: MARKS, page: PAGE, code: CODE } = settings;
@@ -1736,6 +1736,16 @@ exports.wikiware = onRequest(
             const sw = await readSwitches();
             const agent = Boolean(sw.agent) && sw.build === "free" && sw.chat !== "gemini";
             return res.json({ type: "hello", agent, attach: agent && sw.agent.attach === true, wake: (agent && sw.agent.wake) || null });
+        }
+
+        /* A visitor's wish goes to a coding harness in their browser: a ticket there for the gateway's own free models, or "". Tickets are few a day, so each costs a proof of work. */
+        if (req.body?.workTicket === true) {
+            const tickets = settings.harness && settings.harness.tickets;
+            if (!tickets) return res.json({ ticket: "" });
+            if (!limits.burstRateLimit(`work:${ip}`, 4)) return res.status(429).json({ error: "Too many requests. Try again in a minute." });
+            const worked = limits.verifyProofOfWork(req.body.pow);
+            if (!worked.valid) return res.status(403).json({ error: worked.reason });
+            return res.json({ ticket: await workTicket({ address: tickets }) });
         }
 
         /* Part of a visit: what was on the screen (visits.js). No model, and nothing about who it was. */

@@ -37,6 +37,10 @@ module.exports = {
     // How the page is built, for the outline and the sample of it that go into a prompt.
     page: { root: ".page", outlineFrom: "class=\"page\"", sampleFrom: "Kites and other work", sampleIs: "one row of the table of work" },
 
+    // A coding harness that works on the public copy of a site's code in the visitor's browser, picked by the gateway:
+    // { address: "https://gateway.example/work-on.html", repo: "owner/name", page: "sample/page.html", on: true }. `tickets`, optional: where this server asks for a ticket for the gateway's own free models.
+    harness: null,
+
     // How the site came to be: a list of passages in this file (story.js says how it is written), shown behind small question marks, and the
     // parts of this page they can be about besides the box's. `note` may hold a line to stand above them. Without the file nothing is shown.
     story: { file: "sample/annotations.json", parts: { "theme-button": { in: "page", at: "#theme", side: "before", whole: true } } },
@@ -64,6 +68,8 @@ module.exports = {
             ["copilot.js", "asking a model on the visitor's own GitHub Copilot plan"],
             ["pages/account.js", "the same sign-in in the browser, and the window that lists the accounts"],
             ["pages/story.js", "the question marks beside parts of the site, and the panel that shows how each part came to be"],
+            ["pages/harness.js", "hands a wish to a coding harness that works on the public code in the visitor's browser; off here"],
+            ["pages/carry.js", "takes what such a harness changed over to the page"],
             ["story.js", "makes what the question marks open out of the list of passages, at build time"],
             ["free.js", "free models: which ones to ask, and asking them from a server"],
             ["json.js", "reads the JSON a model writes, mending what models often get wrong"],

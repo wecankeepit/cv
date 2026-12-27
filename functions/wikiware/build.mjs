@@ -63,6 +63,7 @@ const published = told ? [...code.files, [`${code.out}/story.json`, 'how this si
 const view = {
   ...settings,
   gateway,
+  harness: settings.harness ? { origin: new URL(settings.harness.address).origin } : null,
   pictures: [site.address, ...site.images].join(' '),
   // What the core is told of the site: nothing here is private, since every visitor's browser gets it.
   client: {
@@ -72,6 +73,7 @@ const view = {
     // The gateway's window for a visitor's own subscriptions. Only a site entered at that gateway can use it, so only a site that names it offers it.
     ownPlans: (byServer && settings.gateway.window) || '',
     story: Boolean(told),
+    harness: settings.harness ? { ...settings.harness, tickets: Boolean(settings.harness.tickets) } : undefined,
     // Listed in the sign-in window; until its OAuth app is registered (clientId), as not ready yet.
     copilot: copilot ? { clientId: copilot.clientId || '' } : null,
   },
