@@ -10,7 +10,7 @@
     "build": "npm run update && node frontend/build-site.mjs && node functions/wikiware/build.mjs",
     "dev": "npm run update && node frontend/build-site.mjs && node functions/wikiware/dev.js",
     "pdf": "node functions/update_cv.js --pdf",
-    "test": "node --test functions/update_cv.test.js frontend/mark-sections.test.mjs"
+    "test": "node --test functions/update_cv.test.js frontend/mark-sections.test.mjs functions/wikiware/*.test.js"
   },
   "devDependencies": {
     "playwright": "^1.50.0"
