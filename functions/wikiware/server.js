@@ -23,6 +23,7 @@ const visits = require("./visits");
 const settings = require("./settings");
 const gateway = require("./gateway");
 const accounts = require("./accounts");
+const { viaBrowser } = require("./plans");
 const webpages = require("./webpages");
 const pictures = require("./pictures");
 const web = require("./web");
@@ -1169,6 +1170,7 @@ const OWN_READS = 3;
 async function turnOnOwn(ctx, ask, problem = null) {
     await openLinks(ctx);
     const library = ctx.switches.library !== false ? await ctx.loadLibrary() : null;
+    const openOnce = ask.once ? ask.once("docs", (ids) => openDocs(library, ids, ctx.currentBox)) : (ids) => openDocs(library, ids, ctx.currentBox);
     let opened = null;
     let mayRead = Boolean(library);
     let rejected = 0;
@@ -1186,7 +1188,7 @@ async function turnOnOwn(ctx, ask, problem = null) {
             const had = (opened || []).map((d) => d.id);
             const texts = [...(opened || []).map((d) => d.text), ctx.currentSource, ...ctx.messages.map((m) => m.content)];
             const wish = (readWish(text, openable(library)) || []).filter((id) => !had.includes(id) && (!had.some(web.mine) || !web.mine(id) || web.given(id, texts)));
-            const more = wish.length ? await openDocs(library, wish, ctx.currentBox) : null;
+            const more = wish.length ? await openOnce(wish) : null;
             reads += 1;
             mayRead = Boolean(more) && reads < OWN_READS;
             if (more) opened = [...(opened || []), ...more];
@@ -1195,7 +1197,8 @@ async function turnOnOwn(ctx, ask, problem = null) {
         }
         const openedIds = opened ? opened.map((d) => d.id) : [];
         const patch = checkPictures(ctx, readPatch(text, ctx.currentSource, true, ctx.currentBox), opened);
-        const flaw = unfounded(ctx, patch, opened || [], library);
+        // A program on their own subscriptions may have searched the web itself.
+        const flaw = ask.carry ? null : unfounded(ctx, patch, opened || [], library);
         if (flaw && !rejected && (mayRead || flaw.looked)) {
             console.warn(`[wikiware] ${ask.provider}: ${flaw.problem}`);
             rejected += 1;
@@ -1772,12 +1775,17 @@ exports.wikiware = onRequest(
         if (settling && !readTicket(req.body.settle.ticket)) {
             return res.status(410).json({ type: "expired", error: "That request ran out of time. Send it again." });
         }
+        // On their own subscriptions the browser carries each prompt to the gateway's window, so one question comes here several times (plans.js).
+        const carrying = HERE && !waiting && !settling && Array.isArray(req.body?.carried?.answers);
+        if (carrying && !limits.burstRateLimit(`own:${ip}`, 20)) {
+            return res.status(429).json({ error: "Too many requests. Try again in a minute." });
+        }
         if (settling && !lightRateLimit(ip)) {
             return res.status(429).json({ error: "Too many requests. Try again in a minute." });
         }
 
         /* The five layers of limits.js. */
-        if (!waiting && !settling) {
+        if (!waiting && !settling && !carrying) {
             if (!limits.burstRateLimit(ip)) {
                 return res.status(429).json({ error: "Too many requests. Try again in a minute." });
             }
@@ -1831,11 +1839,14 @@ exports.wikiware = onRequest(
                 const held = accounts.openPass(pass);
                 if (!held) return res.status(401).json({ error: `Your sign-in has run out. Sign in again${settings.gateway ? ", or go back to free AI" : ""}.`, account: "signin" });
                 own = accounts.asker(held, { files, tier: ["low", "medium", "high"].includes(tier) ? tier : "medium", deadline: startTime + 270_000 });
+            } else if (carrying) {
+                own = Object.assign(viaBrowser(req.body.carried), { provider: "plans", on: "your own subscriptions" });
             } else if (HERE && !waiting && !settling) {
                 own = freeHere({ zone: typeof zone === "string" ? zone.slice(0, 60) : undefined, deadline: startTime + 270_000 });
             }
-            const result = await handleTurn(ai, {
+            const turn = () => handleTurn(ai, {
                 own,
+                loadLinks: own && own.carry ? own.once("links", webpages.linkedPages) : undefined,
                 plans: plans === true && !own,
                 messages, branch, visitor, owner,
                 pending: waiting ? pending : null,
@@ -1845,8 +1856,10 @@ exports.wikiware = onRequest(
                 quick: quick === true && !(attached > 0),
                 broke: typeof broke === "string" && broke ? broke : null,
                 needs: Array.isArray(rawNeeds) ? ["image", "file"].filter((n) => rawNeeds.includes(n)) : [],
-                textFiles: own && own.provider === "free" ? cleanFiles(files) : [],
+                textFiles: own && (own.provider === "free" || own.carry) ? cleanFiles(files) : [],
             });
+            const result = await (own && own.carry ? own.carry(turn) : turn());
+            if (result.ask) return res.json({ ask: result.ask, kept: result.kept });
             const ms = Date.now() - startTime;
             console.log(`[wikiware] ip=${ipHash} route=${result.route} type=${result.type} backend=${result.backend || "-"} ops=${result.patch?.ops.length ?? 0} ${ms}ms`);
 

@@ -69,6 +69,8 @@ const view = {
     label: site.label, server: site.server || '', images: site.images, work: marks.work, page: words.page,
     gateway: gateway ? { name: gateway.name, title: gateway.title, icon: gateway.icon, lead: gateway.lead || '', web: gateway.web, app: marks.app, plansApp: marks.plansApp } : null,
     free: Boolean(gateway) || byServer,
+    // The gateway's window for a visitor's own subscriptions. Only a site entered at that gateway can use it, so only a site that names it offers it.
+    ownPlans: (byServer && settings.gateway.window) || '',
     story: Boolean(told),
     // Listed in the sign-in window; until its OAuth app is registered (clientId), as not ready yet.
     copilot: copilot ? { clientId: copilot.clientId || '' } : null,

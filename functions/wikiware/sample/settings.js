@@ -25,6 +25,7 @@ module.exports = {
 
     // A gateway to free models. Without one, the box works only for a visitor signed in to OpenRouter.
     // `here: true` in it: this server asks for all visitors, and the pages don't name it.
+    // `window` in it, beside `here`: the address of its window for visitors' own subscriptions, once this site is entered there. Without it they aren't offered.
     gateway: null,
 
     // Private links to a saved version of the page. They need a sign-in for the site's owner, so they are off here.

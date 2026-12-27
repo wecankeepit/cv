@@ -1655,14 +1655,16 @@
        changed box can ask for it but not stand in for it. */
     const own = (() => {
       let line = { text: '', button: '' };   // what the box shows of this
+      // A page that signs in at the gateway itself needs no window of its for that.
+      const theirWindow = SITE.ownPlans ? { ...BLOOMWINNOW, window: SITE.ownPlans } : null;
       const account = ownAccount({
-        label: SITE.label, copilot: SITE.copilot, free: SITE.free,
+        label: SITE.label, copilot: SITE.copilot, free: SITE.free, gateway: theirWindow,
         back: '/chat.html' + (FREE_STUB ? location.search : ''),
         pages: FREE_STUB ? { openrouter: stubPage('/openrouter-stub/auth'), copilot: stubPage('/github-stub/login/oauth/authorize') } : {},
         changed: () => draw(),
         problem: (words) => pushMessage({ role: 'assistant', kind: 'error', content: words }),
       });
-      const choices = accountWindow({ copilot: SITE.copilot, gateway: GATEWAY, free: SITE.free, pick });
+      const choices = accountWindow({ copilot: SITE.copilot, gateway: GATEWAY || theirWindow, free: SITE.free, pick });
       function stubPage(page) { return page + (QUERY.get('as') ? '?as=' + encodeURIComponent(QUERY.get('as')) : ''); }
 
       function draw() {
@@ -1686,7 +1688,7 @@
 
       function pick(provider) {
         if (account.busy || plans.busy || isLoading) return;
-        if (provider === 'plans') return plans.use();
+        if (provider === 'plans' && GATEWAY) return plans.use();
         account.leave(provider, { draft: typeof held.draft === 'string' ? held.draft : '',
           messages: messages.map(({ role, content, kind, by, patchId, files, opened }) => ({ role, content, kind, by, patchId, files, opened })) });
       }
@@ -1695,7 +1697,10 @@
         draw,
         change,
         get line() { return { ...line, busy: account.busy || plans.busy }; },
-        get on() { return account.on && !plans.on; },
+        get on() { return account.on && !plans.on && !account.plans; },
+        /** The gateway's window asks for this page: the page sends what it sends to free AI, and carries the prompts. */
+        get carries() { return account.plans; },
+        carry: (send) => account.through((more) => send(more.plans ? { carried: more.plans } : {})),
         get using() { return account.using; },
         // Known at once, before the server has answered: a signed-in visitor needs no agent woken.
         get expected() { return account.expected; },
@@ -1947,7 +1952,7 @@
       if (!boxHasCode()) return true;
       // A box with code of its own sends only what a person just asked it to: a click or a key press moments ago.
       if (!navigator.userActivation || !navigator.userActivation.isActive) return false;
-      if ((plans.on || own.on) && !allowed.account.has(boxCode())) {
+      if ((plans.on || own.on || own.carries) && !allowed.account.has(boxCode())) {
         const yes = await ask({
           title: `Let this box use your ${plans.on ? `${GATEWAY.name} plans` : own.using.replace(/^your /, '')}?`,
           text: 'Your box now has code of its own, written by an AI. It is asking to send this:', what: val.slice(0, 2000), yes: 'Allow this box',
@@ -2021,8 +2026,10 @@
           },
         };
         if (onOwn) startLoadingMessages([`Asking a model on ${own.using}\u2026`, `Reading the ${SITE.page}\u2026`, 'Writing the answer\u2026', 'Checking the answer\u2026']);
+        else if (own.carries) startLoadingMessages(['Asking your own subscriptions\u2026', `Reading the ${SITE.page}\u2026`, 'Writing the answer\u2026']);
         else if (!GATEWAY && SITE.free) startLoadingMessages(freeMessages);
         let data = onOwn ? await own.ask(request, sent.map((f) => f.file))
+          : own.carries ? await own.carry(async (more) => post({ ...request, ...more, pow: await solveProofOfWork() }))
           : await post({ ...request, free: FREE_MODE, pow: await solveProofOfWork() });
 
         // A change built on a slower model is not ready in one request: the server

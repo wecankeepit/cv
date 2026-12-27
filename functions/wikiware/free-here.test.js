@@ -18,10 +18,19 @@ test("the pages say that free AI exists, and not where", () => {
     const chat = fs.readFileSync(path.join(dir, "out", "chat.html"), "utf8");
     assert.match(chat, /"free":true/);
     assert.match(chat, /"gateway":null/);
+    assert.match(chat, /"ownPlans":""/, "own subscriptions are offered only where the gateway's window is named");
     for (const f of fs.readdirSync(path.join(dir, "out"), { recursive: true })) {
         const at = path.join(dir, "out", f);
         if (fs.statSync(at).isFile()) assert.doesNotMatch(fs.readFileSync(at, "utf8"), /hidden-gateway/, f);
     }
+});
+
+test("where the gateway's window is named, the pages offer a visitor's own subscriptions through it", () => {
+    const named = path.join(dir, "named.js");
+    fs.writeFileSync(named, `const s = require(${JSON.stringify(file)}); module.exports = { ...s, code: { ...s.code, out: "named" }, gateway: { ...s.gateway, window: "https://gate.example/ask-for.html" } };`);
+    const made = spawnSync(process.execPath, [path.join(__dirname, "build.mjs")], { cwd: ROOT, encoding: "utf8", env: { ...process.env, WIKIWARE_SETTINGS: named } });
+    assert.equal(made.status, 0, made.stderr);
+    assert.match(fs.readFileSync(path.join(dir, "named", "chat.html"), "utf8"), /"ownPlans":"https:\/\/gate\.example\/ask-for\.html"/);
 });
 
 test("the server loads with such a gateway and takes no ticket route", () => {
