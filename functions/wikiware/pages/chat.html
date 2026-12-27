@@ -1521,7 +1521,7 @@
         const popup = () => s.authSdk.signInWithPopup(s.auth, new s.authSdk.GoogleAuthProvider());
         try { await popup(); } catch (err) {
           if (!String(err.code || '').endsWith('popup-blocked')) throw err;
-          if (!(await ask({ title: 'Sign in with Google', text: `This opens Google\u2019s sign-in window for ${GATEWAY.name}.`, yes: 'Open the window' }))) throw Object.assign(new Error('closed'), { code: 'popup-closed' });
+          if (!(await ask({ title: 'Sign in with Google', text: `This opens Google\u2019s sign-in window for ${GATEWAY.name}${GATEWAY.title.toLowerCase() === GATEWAY.name.toLowerCase() ? '' : `, which carries your questions to ${GATEWAY.title}`}.`, yes: 'Open the window' }))) throw Object.assign(new Error('closed'), { code: 'popup-closed' });
           await popup();
         }
       }
@@ -1668,7 +1668,7 @@
       function stubPage(page) { return page + (QUERY.get('as') ? '?as=' + encodeURIComponent(QUERY.get('as')) : ''); }
 
       function draw() {
-        line = plans.on ? { text: `Using your ${GATEWAY.name} plans, with no metered charge.`, button: 'Go back to free AI' } : account.line;
+        line = plans.on ? { text: `Using your own plans through ${GATEWAY.title}, with no metered charge.`, button: 'Go back to free AI' } : account.line;
         refreshAttach();
         renderBar();
       }
@@ -1954,7 +1954,7 @@
       if (!navigator.userActivation || !navigator.userActivation.isActive) return false;
       if ((plans.on || own.on || own.carries) && !allowed.account.has(boxCode())) {
         const yes = await ask({
-          title: `Let this box use your ${plans.on ? `${GATEWAY.name} plans` : own.using.replace(/^your /, '')}?`,
+          title: `Let this box use your ${plans.on ? `own plans through ${GATEWAY.title}` : own.using.replace(/^your /, '')}?`,
           text: 'Your box now has code of its own, written by an AI. It is asking to send this:', what: val.slice(0, 2000), yes: 'Allow this box',
         });
         if (!yes) return false;
