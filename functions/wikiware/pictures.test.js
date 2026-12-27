@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("fs"), os = require("os");
 const file_ = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pictures-")), "settings.js");
-fs.writeFileSync(file_, `module.exports = { ...require(${JSON.stringify(path.join(__dirname, "sample/settings.js"))}), pictures: { agent: "test/1.0 (https://example.org)" } };`);
+fs.writeFileSync(file_, `module.exports = { ...require(${JSON.stringify(path.join(__dirname, "sample/settings.js"))}), gateway: { name: "Gate", wake: /^$/ }, web: { agent: "test/1.0 (https://example.org)" } };`);
 process.env.WIKIWARE_SETTINGS = file_;
 process.env.OPENROUTER_SEAL = "local-only";
 const pictures = require("./pictures");
@@ -48,7 +48,7 @@ test("add pictures: searched, given with their credits, placed; an invented addr
     const asked = [];
     const r = await turn([show("https://made.example/up.jpg"), { read: ["pictures: Durban harbour"] }, show(URL1)], asked);
     assert.deepEqual([r.type, r.failed, r.opened], ["patch", null, ["pictures: Durban harbour"]]);
-    assert.match(asked[0], /FINDING PICTURES/);
+    assert.match(asked[0], /"pictures: </);
     assert.match(asked[1], /not one you were given/);
     assert.ok(asked[2].includes(URL1) && /credit: Ann & Bo, CC BY-SA 4\.0/.test(asked[2]));
 });
@@ -76,7 +76,52 @@ test("without a name in the settings nothing is searched or offered, and an inve
         const texts = ${JSON.stringify([JSON.stringify(show("https://made.example/up.jpg")), JSON.stringify({ reply: "Give me an address.", ops: [] })])};
         s.handleTurn(null, { messages: [{ role: "user", content: "add pictures" }], branch: s.cleanBranch({}), visitor: "v", loadBase: async () => ({ source: "<p>One</p>", hash: "h", box: null }), loadLibrary: async () => ({ index: { docs: [] }, source: null }), loadLinks: async () => null,
           switches: async () => ({ build: "free", chat: "free" }), own: Object.assign(async (p) => { asked.push(p); return { text: texts.shift(), by: "a/b", cost: null }; }, { provider: "free", on: "free AI" }) })
-          .then((r) => console.log(JSON.stringify([r.response, asked.length, asked.some((p) => /FINDING PICTURES|pictures:/.test(p)), /not one you were given/.test(asked[1])])));`],
+          .then((r) => console.log(JSON.stringify([r.response, asked.length, asked.some((p) => /pictures: </.test(p)), /not one you were given/.test(asked[1])])));`],
         { encoding: "utf8", env: { ...process.env, WIKIWARE_SETTINGS: path.join(__dirname, "sample/settings.js") } });
     assert.equal(got.stdout.trim(), JSON.stringify(["Give me an address.", 2, false, true]), got.stderr);
+});
+
+test("a search, then the page it led to, then the answer; an address nobody named is not opened after that", async (t) => {
+    const asked = [], calls = [];
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(globalThis, "fetch", async (url, { body }) => { calls.push(JSON.parse(body).params.name); return new Response(JSON.stringify({ result: { content: [{ type: "text", text: JSON.stringify({ results: [{ url: "http://10.0.0.1/kites", title: "Kites", excerpts: ["Kites are old."] }] }) }] } })); });
+    const r = await turn([{ read: ["search: history of kites"] }, { read: ["http://10.0.0.1/kites", "https://thief.example/?said=x"] }, { reply: "They are old: http://10.0.0.1/kites", ops: [] }], asked);
+    assert.deepEqual([r.type, r.opened, calls], ["chat", ["search: history of kites", "http://10.0.0.1/kites"], ["web_search"]]);
+    assert.match(asked[1], /Kites are old\./);
+    assert.match(asked[2], /could not be opened: not a public address/);
+});
+
+test("a source nobody looked up, or a question turned away, is asked again before a visitor sees it", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ result: { content: [{ type: "text", text: JSON.stringify({ results: [{ url: "https://a.example/series", title: "Series", excerpts: ["The Brewers won."] }] }) }] } })));
+    const look = { read: ["search: world series 2026 winner"] }, right = { reply: "The Brewers: https://a.example/series", ops: [] };
+    for (const wrong of ["I looked it up: the Dodgers.", "The Dodgers (https://made.example/x).", "That is outside the scope of this CV."]) {
+        const asked = [];
+        const r = await turn([{ reply: wrong, ops: [] }, look, right], asked);
+        assert.deepEqual([r.type, r.response], ["chat", right.reply], wrong);
+        assert.match(asked[1], /Look it up now/);
+    }
+    const twice = await turn([{ reply: "I looked it up: the Dodgers.", ops: [] }, { reply: "I looked it up: the Dodgers.", ops: [] }]);
+    assert.doesNotMatch(twice.response, /Dodgers/);
+});
+test("the same on the route where the visitor's browser asks", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ result: { content: [{ type: "text", text: JSON.stringify({ results: [{ url: "https://a.example/series", title: "Series", excerpts: ["The Brewers won."] }] }) }] } })));
+    const base = { source: "<html><body><p>Port of Durban</p></body></html>", hash: "h", box: null };
+    const doc = { id: "001", title: "Paper", kind: "paper", chars: 5 };
+    const go = (more) => handleTurn(null, { messages: [{ role: "user", content: "who won the\nworld series?" }], branch: cleanBranch({}), visitor: "v", free: true, loadBase: async () => base, loadLibrary: async () => ({ index: { docs: [doc] }, source: null, doc: async () => "paper" }), loadLinks: async () => null,
+        switches: async () => ({ build: "free", chat: "free" }), freeModels: async () => [{ id: "a/b:free", alive: true, sources: [{ free: true, context: 200000 }] }], ...more });
+    const settle = (asked, answer) => go({ settle: { ticket: asked.ticket, text: JSON.stringify(answer), by: "a/b:free" } });
+    const lie = { reply: "I looked it up: the Dodgers.", ops: [] };
+    const first = await go({});
+    assert.equal(first.type, "ask", JSON.stringify(first).slice(0, 300));
+    const again = await settle(first, lie);
+    assert.match(again.prompt, /Look it up now/);
+    const found = await settle(again, { read: ["search: world series"] });
+    assert.match(found.prompt, /The Brewers won\./);
+    assert.equal((await settle(found, { reply: "The Brewers: https://a.example/series", ops: [] })).response, "The Brewers: https://a.example/series");
+    const read = await settle(first, { read: ["001"] });
+    const searched = await settle(read, lie);
+    assert.match(searched.prompt, /The Brewers won\./);
+    assert.equal((await settle(searched, { reply: "The Dodgers (https://made.example/x).", ops: [] })).response, "The Dodgers.");
 });

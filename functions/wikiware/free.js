@@ -10,6 +10,8 @@
  *
  * The gateway's own contract wins over what is written here.
  */
+const crypto = require("node:crypto");
+const secret = require("./secret");
 const { site: SITE, gateway: GATEWAY } = require("./settings");
 
 const CATALOG_KEPT_MS = 60 * 60_000;
@@ -115,6 +117,15 @@ function member({ store, fetch: get = fetch }) {
 }
 
 /**
+ * What shows the gateway that this site's own server asks: anybody can send the site's address. Made from the site's sealing words, so there is no further
+ * secret to keep, and they can't be found from it. The gateway keeps a hash of it with the site's entry (tools/site-key.js prints that hash).
+ */
+function siteKey() {
+    const words = secret();
+    return words ? crypto.createHmac("sha256", words).update(`free gateway, ${SITE.address}`).digest("base64url") : "";
+}
+
+/**
  * Makes ask(prompt, read) → { text, by, cost, value }: `value` is what `read` makes of the text. A model that fails, or that `read`
  * can't follow, is not asked again by the same asker. Without `models`, the gateway's catalog is asked for them.
  * `zone` is the visitor's time zone, as their browser names it: some free sources don't serve Europe, and the gateway leaves them out when told.
@@ -127,7 +138,7 @@ function asker({ signIn, models, zone, first = QUICK_FIRST, origin = SITE.addres
     async function call(name, data) {
         const res = await get(`https://us-central1-${projectId}.cloudfunctions.net/${name}`, {
             method: "POST",
-            headers: { Authorization: `Bearer ${await signIn()}`, "Content-Type": "application/json", Origin: origin },
+            headers: { Authorization: `Bearer ${await signIn()}`, "Content-Type": "application/json", Origin: origin, "X-Site-Key": siteKey() },
             body: JSON.stringify({ data }),
             signal: AbortSignal.timeout(30_000),
         });
@@ -195,4 +206,4 @@ function asker({ signIn, models, zone, first = QUICK_FIRST, origin = SITE.addres
     };
 }
 
-module.exports = { choose, catalog, member, asker, fromFirestore, AVOID, QUICK_FIRST, CAREFUL_FIRST, UsedUp };
+module.exports = { choose, catalog, member, asker, siteKey, fromFirestore, AVOID, QUICK_FIRST, CAREFUL_FIRST, UsedUp };

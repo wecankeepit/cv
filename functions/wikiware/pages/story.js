@@ -48,35 +48,62 @@ function storyMarks(post, places) {
     inside.append(button);
     return { place, button, was: '' };
   });
-  const find = (place) => { try { return document.querySelector(place.at); } catch (_) { return null; } };
+  const all = (place) => { try { return [...document.querySelectorAll(place.at)]; } catch (_) { return []; } };
+  /** Where a part's mark goes: beside the first of the elements that can be seen now, when a page has several for one part. */
+  function find(place) {
+    let first = null;
+    for (const el of all(place)) {
+      const at = spot(el, place.side);
+      if (at && !at.away) return { el, at };
+      if (at && !first) first = { el, at };
+    }
+    return first || {};
+  }
 
-  /** Where a part's words end: right of the last line. */
+  /** Where a part's words end: right of the last line. Words that are hidden for now don't count. */
   function lastLine(el) {
-    const range = document.createRange();
-    range.selectNodeContents(el);
+    const range = document.createRange(), words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let last = null;
-    for (const r of range.getClientRects()) {
-      if (r.width < 1 || r.height < 1) continue;
-      if (!last || r.bottom > last.bottom + 4 || (r.bottom > last.bottom - 4 && r.right > last.right)) last = r;
+    while (words.nextNode()) {
+      const node = words.currentNode;
+      if (!node.data.trim() || getComputedStyle(node.parentElement).visibility !== 'visible') continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        const middle = r.top + r.height / 2, sameLine = last && middle > last.top && middle < last.bottom;
+        if (last && (sameLine ? r.right <= last.right : middle < last.top)) continue;
+        // Words on a ground of their own end where that ground ends.
+        const block = node.parentElement, edge = block !== el && !shut(getComputedStyle(block).backgroundColor) ? block.getBoundingClientRect().right : 0;
+        last = { top: r.top, bottom: r.bottom, height: r.height, right: Math.max(r.right, edge) };
+      }
     }
     return last;
   }
   const shut = (c) => /^rgba\(.*, 0\)$|^transparent$/.test(c);
 
-  /** The place for a mark, in the window: its middle, whether it moves with the page, and the ground it needs where it sits on a line. Null when the part can't be seen. */
+  /** The place for a mark, in the window: its middle, whether it moves with the page, and the ground it needs where it sits on a line. `away` when the part is scrolled away or lies under something, null when it can't be seen at all. */
   function spot(el, side) {
     const box = el.getBoundingClientRect(), css = getComputedStyle(el);
-    if (box.width < 2 || box.height < 2 || css.visibility !== 'visible') return null;
-    let wide = root.clientWidth;
-    // A panel's mark stays inside the panel.
-    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) if (getComputedStyle(up).position === 'fixed') { wide = Math.min(wide, up.getBoundingClientRect().right); break; }
+    if (box.width < 2 || box.height < 2 || css.visibility !== 'visible' || box.right <= 0 || box.left >= root.clientWidth) return null;
+    let wide = root.clientWidth, room = Infinity;
+    for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+      const s = getComputedStyle(up), right = up.getBoundingClientRect().right;
+      if (parseFloat(s.borderRightWidth) || !shut(s.backgroundColor)) room = Math.min(room, right - box.right);
+      // A panel's mark stays inside the panel.
+      if (s.position === 'fixed') { wide = Math.min(wide, right); break; }
+    }
     const half = SEEN / 2;
-    let x, y;
-    if (side === 'before') [x, y] = [box.left - GAP - half, box.top + box.height / 2];
+    let x, y, own = Math.max(box.right - 4, box.left + box.width / 2);   // `own`: a point of the part itself, at the mark's height
+    if (side === 'before') [x, y, own] = [box.left - GAP - half, box.top + box.height / 2, Math.min(box.left + 4, box.left + box.width / 2)];
     else if (side === 'after') {
       const line = lastLine(el) || box;
-      [x, y] = [line.right + GAP + half, line.top + line.height / 2];
-    } else [x, y] = [box.right + GAP + half, box.top + Math.min(box.height / 2, 12)];
+      [x, y, own] = [line.right + GAP + half, line.top + line.height / 2, line.right - 2];
+    } else {
+      [x, y] = [box.right + GAP + half, box.top + Math.min(box.height / 2, 12)];
+      if (room > SEEN && room < SEEN + GAP * 2) x = box.right + room / 2;   // in the middle of a card's narrow edge, not across its line
+    }
+    const top = document.elementsFromPoint(own, y).find((e) => e !== host);
+    if (top && !top.contains(el) && !el.contains(top)) return { away: true };
     // A narrow margin is enough. With none, the mark sits on the part's upper right corner.
     if (side !== 'before' && x + half > wide - 1 && wide - 1 - half * 2 >= box.right - 2) x = wide - 1 - half;
     const corner = x + half > wide - 1 || x - half < 1;
@@ -88,9 +115,9 @@ function storyMarks(post, places) {
       if (s.position === 'fixed') { fixed = true; break; }
       if (up === el || up === document.body || up === root || s.overflowY === 'visible') continue;
       const b = up.getBoundingClientRect();
-      if (y < b.top || y > b.bottom) return null;   // scrolled out of a part that scrolls by itself
+      if (y < b.top || y > b.bottom) return { away: true };   // scrolled out of a part that scrolls by itself
     }
-    return { x, y, fixed, color: css.color, ground: corner ? ground || 'Canvas' : '' };
+    return { x, y, fixed, color: corner || side === 'after' || !el.parentElement ? css.color : getComputedStyle(el.parentElement).color, ground: corner ? ground || 'Canvas' : '' };
   }
 
   let there = '', due = false;
@@ -99,12 +126,12 @@ function storyMarks(post, places) {
     if (host.parentNode !== root) root.append(host);
     const zero = host.getBoundingClientRect(), found = [];
     for (const m of marks) {
-      const el = find(m.place), at = el && spot(el, m.place.side);
+      const { at } = find(m.place);
       // The mark for the whole story stays, in the corner, when a visitor's change took its part away.
-      const s = at || (m.place.whole ? { x: root.clientWidth - 16, y: 16, fixed: true, color: getComputedStyle(document.body || root).color, ground: '' } : null);
+      const s = at || (m.place.whole && m.place.corner !== false ? { x: root.clientWidth - 16, y: 16, fixed: true, color: getComputedStyle(document.body || root).color, ground: '' } : null);
       if (at) found.push(m.place.id);
-      m.button.hidden = !s;
-      if (!s) continue;
+      m.button.hidden = !s || Boolean(s.away);
+      if (m.button.hidden) continue;
       // At the window's edge the part to press moves inward and the sign stays, so that the page grows no wider.
       const edge = Math.max(0, s.x + HIT / 2 - root.clientWidth);
       const left = s.x - edge - HIT / 2 - (s.fixed ? 0 : zero.left), top = s.y - HIT / 2 - (s.fixed ? 0 : zero.top);
@@ -123,7 +150,7 @@ function storyMarks(post, places) {
 
   const markOf = (id) => marks.find((m) => m.place.id === id);
   function show(id) {
-    const m = markOf(id), el = m && find(m.place);
+    const m = markOf(id), { el } = m ? find(m.place) : {};
     if (!el) return;
     el.scrollIntoView({ block: 'center' });
     const b = el.getBoundingClientRect(), zero = host.getBoundingClientRect(), ring = document.createElement('i');
@@ -131,7 +158,7 @@ function storyMarks(post, places) {
     ring.addEventListener('animationend', () => ring.remove());
     inside.append(ring);
   }
-  function focus(id) { const m = markOf(id); if (m && !m.button.hidden) m.button.focus({ preventScroll: true }); }
+  function focus(id) { draw(); const m = markOf(id); if (m && !m.button.hidden) m.button.focus({ preventScroll: true }); }
 
   function start() {
     root.append(host);
@@ -142,6 +169,8 @@ function storyMarks(post, places) {
     window.addEventListener('resize', change);
     window.addEventListener('load', change);
     window.addEventListener('scroll', soon, { capture: true, passive: true });
+    // A window that opens or closes within a shadow root changes nothing that can be observed from here.
+    for (const type of ['click', 'keyup']) window.addEventListener(type, change, { capture: true, passive: true });
     window.addEventListener('message', (e) => {
       const m = e.data;
       if (!m || m.wikiware !== 1 || (e.source !== parent && e.source !== parent.parent)) return;
@@ -164,7 +193,7 @@ function storyPanel({ story, show = () => {}, closed = () => {}, size = () => {}
   const root = host.attachShadow({ mode: 'open' });
   const narrow = matchMedia('(max-width: 767px)');
   root.innerHTML = `<style>
-    aside { position: fixed; z-index: 2147483000; top: 0; right: 0; bottom: 0; width: min(380px, 40vw); box-sizing: border-box; display: flex; flex-direction: column; outline: none;
+    aside { position: fixed; z-index: 2147483647; top: 0; right: 0; bottom: 0; width: min(380px, 40vw); box-sizing: border-box; display: flex; flex-direction: column; outline: none;
       background: var(--story-bg, #fff); color: var(--story-ink, #111); border-left: 1px solid var(--story-edge, #ddd); font: 15px/1.55 Arial, sans-serif; }
     aside[hidden] { display: none; }
     header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 2px 20px; font-size: 13px; color: var(--story-soft, #666); }
@@ -191,7 +220,7 @@ function storyPanel({ story, show = () => {}, closed = () => {}, size = () => {}
   </aside>`;
   const [aside, body, title] = ['aside', '.body', '#title'].map((s) => root.querySelector(s));
   const seen = new Map();   // document → the places that can be seen in it now
-  let from = null, opener = null, own = new Set(), open = new Set();
+  let from = null, opener = null, own = new Set(), open = new Set(), listed = false;
 
   const make = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
   const canSee = (id) => [...seen.values()].some((list) => list.includes(id));
@@ -221,10 +250,19 @@ function storyPanel({ story, show = () => {}, closed = () => {}, size = () => {}
         ariaLabel: start === 0 || i === passages.length - 1 ? null : 'What came in between',
         onclick: () => { run.forEach((n) => open.add(n)); draw(start); } }));
     }
-    // The whole story also leads to the parts that no question mark can sit beside.
-    const unseen = places.map((p, id) => ({ ...p, id })).filter((p) => !p.at && passages.some((q) => q.at.includes(p.id)));
-    if (places[from].whole && unseen.length) rows.unshift(make('div', { className: 'only' }, 'Or read only about ', ...unseen.flatMap((p, k) => [
-      k === 0 ? '' : k === unseen.length - 1 ? ' or ' : ', ', make('button', { type: 'button', textContent: p.name, onclick: () => openAt(p.id) })]), '.'));
+    // The whole story also leads to the parts that have no question mark, or none that can be seen now. Every other view leads to the whole.
+    const unseen = places.map((p, id) => ({ ...p, id })).filter((p) => !p.whole && !canSee(p.id) && passages.some((q) => q.at.includes(p.id)));
+    if (places[from].whole && unseen.length) {
+      const only = make('div', { className: 'only' });
+      const list = () => only.replaceChildren('Or read only about ', ...unseen.flatMap((p, k) => [
+        k === 0 ? '' : k === unseen.length - 1 ? ' or ' : ', ', make('button', { type: 'button', textContent: p.name, onclick: () => openAt(p.id) })]), '.');
+      // A long list waits until it is asked for.
+      if (unseen.length > 6 && !listed) only.append(make('button', { type: 'button', textContent: 'Or read only about one part', onclick: () => { listed = true; list(); only.querySelector('button').focus({ preventScroll: true }); } }));
+      else list();
+      rows.unshift(only);
+    }
+    const whole = places.findIndex((p) => p.whole);
+    if (!places[from].whole && whole >= 0) rows.unshift(make('div', { className: 'only' }, make('button', { type: 'button', textContent: 'The whole story', onclick: () => openAt(whole) })));
     if (note) rows.unshift(make('p', { className: 'note', textContent: note }));
     const top = body.scrollTop;
     body.replaceChildren(...rows);
@@ -241,13 +279,15 @@ function storyPanel({ story, show = () => {}, closed = () => {}, size = () => {}
     const place = places[id];
     if (!place) return;
     from = id;
+    listed = false;
     if (place.at) opener = id;
     const all = passages.map((_, i) => i), about = all.filter((i) => passages[i].at.includes(id));
     own = new Set(place.whole || !about.length ? all : about);
     open = new Set(own);
     title.textContent = place.whole ? 'How this site came to be' : `How ${place.name} came to be`;
-    if (!host.isConnected) document.body.append(host);
+    if (aside.hidden) document.documentElement.append(host);   // last, so that it lies over whatever else floats there
     aside.hidden = false;
+    host.setAttribute('open', '');   // the marks look again at what lies under the panel
     draw();
     body.scrollTop = 0;
     room();
@@ -256,6 +296,7 @@ function storyPanel({ story, show = () => {}, closed = () => {}, size = () => {}
   function close() {
     if (aside.hidden) return;
     aside.hidden = true;
+    host.removeAttribute('open');
     room();
     closed(opener);
   }

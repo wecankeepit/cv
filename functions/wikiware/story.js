@@ -14,7 +14,8 @@
  * Which part is where on the page is the site's to say, as { "prompt-box": { in: 'box', at: '#chatForm', side: 'beside', name: 'the prompt box' } }:
  * `in` names the document (a site of one document uses one name), `side` is 'beside', 'before' or 'after' the words. A part that
  * nobody can see, such as the build, has only a name: the panel leads to it from the whole story. `whole: true` marks the part whose
- * question mark opens all of it.
+ * question mark opens all of it. It moves to the window's upper right corner when its part is gone, unless the site says `corner: false`
+ * because something else is there. Where `at` fits several elements, the mark sits beside the first that can be seen.
  */
 const KEYS = ['id', 'date', 'subject', 'text', 'about', 'approximate'];
 
@@ -40,7 +41,7 @@ function readStory(text, parts, files = [], note = '') {
     const places = [], passages = [], warnings = [], ids = new Set();
     const numberOf = (place) => {
         const known = places.findIndex((p) => (place.at ? p.in === place.in && p.at === place.at : !p.at && p.name === place.name));
-        return known >= 0 ? known : places.push({ ...(place.at ? { in: place.in, at: place.at, side: place.side || 'beside' } : {}), name: place.name || 'this', ...(place.whole ? { whole: true } : {}) }) - 1;
+        return known >= 0 ? known : places.push({ ...(place.at ? { in: place.in, at: place.at, side: place.side || 'beside' } : {}), name: place.name || 'this', ...(place.whole ? { whole: true } : {}), ...(place.corner === false ? { corner: false } : {}) }) - 1;
     };
     for (const part of Object.values(parts)) if (part && part.whole) numberOf(part);
     let last = '';

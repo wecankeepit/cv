@@ -219,7 +219,7 @@ http.createServer(async (req, res) => {
                 const lan = Object.values(require('os').networkInterfaces()).flat().filter((n) => n.family === 'IPv4' && !n.internal).map((n) => n.address)[0];
                 const js = (code) => [{ type: 'js', in: 'box', code }];
                 const css = (code) => [{ type: 'css', in: 'box', code }];
-                const [reply, ops] = /to the top/.test(want) ? ['Moved the box to the top.', css('.dock { top: 0; bottom: auto; border-top: 0; border-bottom: 1px solid var(--edge); }\n#site { top: var(--dock-height); }\n.strip--b { bottom: auto; top: var(--dock-height); }')]
+                const [reply, ops] = /to the top/.test(want) ? ['Moved the box to the top.', css('.dock { top: 0; bottom: auto; border-top: 0; border-bottom: 1px solid var(--edge); }\n#main { inset: var(--dock-height) 0 0; }')]
                     : /favou?rite/.test(want) ? ['Added a button that saves your prompts.', js(`const bar = document.createElement('div');
 bar.id = 'favourites';
 bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:center';

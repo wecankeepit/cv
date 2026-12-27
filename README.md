@@ -49,7 +49,8 @@ It is made for Firebase: Hosting for the page, one function for the prompt box, 
 3. Put your address in `SITE` in `functions/wikiware.settings.js`, then `npm run build` and `firebase deploy`.
 4. Put the function's address in `server` in the same file. Build and deploy once more.
 
-Visitors pay for their own AI use through an OpenRouter sign-in.
+Visitors pay for their own AI use through an OpenRouter sign-in. To let the box answer for free as well, run a
+[bloomwinnow](https://github.com/wecankeepit/bloomwinnow) of your own, which asks free models, and name it as `gateway` in `functions/wikiware.settings.js`.
 
 **What the server keeps.** Each prompt with its answer (`wikiwareEvents`; the line under the box says that what is typed is saved), what
 each visit looked like (`wikiwareVisits`: the screen as the visitor had it, with what stands in ordinary text fields, scrolls and clicks) and sums for each day (`wikiwareDays`).

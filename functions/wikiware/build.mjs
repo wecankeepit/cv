@@ -36,13 +36,13 @@ mkdirSync(out, { recursive: true });
 /* ── How the site came to be ── */
 // The parts of the box and the core that every site has. A site adds the parts of its own page, in story.parts.
 const PARTS = {
-  'prompt-box': { in: 'box', at: '#chatForm', name: 'the prompt box' },
+  'prompt-box': { in: 'box', at: '#spot', side: 'after', name: 'the prompt box' },
   'example-chips': { in: 'box', at: '#chips', side: 'after', name: 'the suggestions' },
   'account-window': { in: 'box', at: '#account', side: 'after', name: 'the choice of AI' },
   cost: { in: 'box', at: '#account', side: 'after', name: 'the choice of AI' },
   changes: { in: 'box', at: '.fineprint', side: 'after', name: 'visitors\u2019 changes' },
   privacy: { in: 'box', at: '.fineprint', side: 'after', name: 'visitors\u2019 changes' },
-  'conversation-panel': { in: 'box', at: '.rail__bar', side: 'after', name: 'the conversation panel' },
+  'conversation-panel': { in: 'box', at: '#talkTitle', side: 'after', name: 'the conversation' },
   // Nothing on the page to sit beside.
   library: { name: 'the documents behind the page' },
   'link-checker': { name: 'the link checker' },

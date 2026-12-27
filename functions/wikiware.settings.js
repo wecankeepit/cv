@@ -20,10 +20,17 @@ module.exports = {
         sources: [SITE + "/source/"],                       // lists of code a model may open, this site's own first
     },
 
+    // What the box may look up outside the site (wikiware/web.js). Wikimedia asks programs that search its pictures to say who they are: put your own address there.
+    web: { agent: "wikiware-pictures/1.0 (https://github.com/wecankeepit/cv)" },
+
     // Marks that go into hashes and seals. Any words will do; changing one later signs visitors out.
     marks: { ip: "cv-ip", work: "cv", pending: "cv-pending", request: "cv", seal: "cv-seal", app: "cv", plansApp: "cv-plans" },
 
-    gateway: null,   // no free models of the site's own: a visitor signs in to OpenRouter
+    // To answer visitors with free models, without a sign-in: run a Bloomwinnow of your own (github.com/wecankeepit/bloomwinnow), add this site's
+    // address to its functions/src/sites.ts, and set this to { here: true, web: { projectId: "...", apiKey: "..." }, catalog:
+    // "https://firestore.googleapis.com/v1/projects/<its project>/databases/(default)/documents/system/catalog?mask.fieldPaths=models" }.
+    // The apiKey is the one in its public web settings. "here" means that this site's function asks, not the visitor's browser.
+    gateway: null,   // without it, a visitor signs in to OpenRouter
     // To offer visitors their own GitHub Copilot plan too: register an OAuth app at github.com/settings/developers with the callback
     // address <your site>/chat.html, set { clientId: "..." } here, and its client secret as COPILOT_CLIENT_SECRET (firebase functions:secrets:set).
     copilot: null,
@@ -45,7 +52,7 @@ module.exports = {
         engine: "functions/wikiware",
         row: "cv_row",                                      // ties a library document to its row of the CV
         files: [
-            ["frontend/public/box.html", "the box, as this site serves it: the prompt box, the conversation, the panels and arrows around the page; visitors change it as they change the page. Made from functions/wikiware/pages/box.html"],
+            ["frontend/public/box.html", "the box, as this site serves it: the prompt box, the conversation, and the row and bubble they fold into; visitors change it as they change the page. Made from functions/wikiware/pages/box.html"],
             ["frontend/public/chat.html", "the core, the fixed part, as this site serves it: sign-in, how a prompt goes to a model and how a change is applied, kept, undone and reset, and what the box may ask for. Made from functions/wikiware/pages/chat.html"],
             ["frontend/public/frame.html", "the frame inside the box that the page is shown in; frame-closed.html is the same without pictures from other sites"],
             ["frontend/site/page.html", "the page around the CV: its styles and theme button; build-site.mjs puts the CV in it to make site.html, the page visitors change"],
@@ -61,6 +68,7 @@ module.exports = {
             ["functions/wikiware.settings.js", "whose site this is: names, addresses, wording, the instructions that only make sense for this CV, this list"],
             ["functions/wikiware/claims.js", "names claims in new text that the CV does not back"],
             ["functions/wikiware/webpages.js", "opens web pages a visitor names"],
+            ["functions/wikiware/web.js", "what lies outside the site, for whichever model answers: a search of the web, a page, pictures"],
             ["functions/wikiware/pictures.js", "finds pictures that anyone may use, for a change that needs some"],
             ["functions/wikiware/accounts.js", "signing in to an AI account of the visitor's own"],
             ["functions/wikiware/account-error.js", "what a visitor is told when their account cannot answer"],

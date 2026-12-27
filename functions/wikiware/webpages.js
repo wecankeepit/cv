@@ -12,7 +12,7 @@ const https = require("https");
 const dns = require("dns");
 const net = require("net");
 const zlib = require("zlib");
-const { site: SITE, words: W } = require("./settings");
+const { site: SITE, words: W = {} } = require("./settings");
 
 const MAX_PAGES = 2;
 const MAX_BYTES = 4_000_000;
@@ -248,7 +248,7 @@ function fit(text, room, interest) {
         left -= lines[i].length + 1;
         keep.add(i);
     }
-    return { text: lines.filter((_, i) => keep.has(i)).join("\n"), note: `${keep.size} of its ${lines.length} lines, the ones that share the most words with the ${W.page} and the request` };
+    return { text: lines.filter((_, i) => keep.has(i)).join("\n"), note: `${keep.size} of its ${lines.length} lines, the ones that share the most words with the ${W.page || "page"} and the request` };
 }
 
 module.exports = { linkedPages, linksIn, readPage, isPublic, checkUrl, publicLookup, htmlText, tidy, fit };

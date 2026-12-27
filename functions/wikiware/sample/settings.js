@@ -47,7 +47,7 @@ module.exports = {
         engine: "",
         page: "sample/page.html",     // copied to site.html, the page visitors change
         files: [
-            ["sample/site/box.html", "the box, as this site serves it: the prompt box, the conversation, the panels and arrows around the page; visitors change it as they change the page. Made from pages/box.html"],
+            ["sample/site/box.html", "the box, as this site serves it: the prompt box, the conversation, and the row and bubble they fold into; visitors change it as they change the page. Made from pages/box.html"],
             ["sample/site/chat.html", "the core, the fixed part, as this site serves it: sign-in, how a prompt goes to a model and how a change is applied, kept, undone and reset, and what the box may ask for. Made from pages/chat.html"],
             ["sample/site/frame.html", "the frame inside the box that the page is shown in; frame-closed.html is the same without pictures from other sites"],
             ["sample/page.html", "the page itself"],
@@ -55,6 +55,7 @@ module.exports = {
             ["sample/settings.js", "whose site this is: names, addresses, wording, what is switched on, this list"],
             ["claims.js", "names claims in new text that the page does not back"],
             ["webpages.js", "opens web pages a visitor names"],
+            ["web.js", "what lies outside the site, for whichever model answers: a search of the web, a page, pictures"],
             ["pictures.js", "finds pictures that anyone may use, for a change that needs some"],
             ["accounts.js", "signing in to an AI account of the visitor's own"],
             ["account-error.js", "what a visitor is told when their account cannot answer"],

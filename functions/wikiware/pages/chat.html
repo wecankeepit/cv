@@ -4,8 +4,8 @@
   The core: the small part of the site that a visitor's changes cannot reach. It holds the sign-ins, sending a
   prompt, saving changes, the list of them, and "Reset to published".
 
-  Everything else a visitor sees is theirs to change. The box (box.html: the prompt box, the conversation, the
-  arrows) runs in a sandboxed frame below this file's own bar, and the page (site.html) in a frame inside the
+  Everything else a visitor sees is theirs to change. The box (box.html: the prompt box and the
+  conversation) runs in a sandboxed frame below this file's own bar, and the page (site.html) in a frame inside the
   box. Each request comes back as a small patch to one or both, and a visitor's patches, kept in this browser only,
   are their "branch". Neither frame can reach this file, its storage or the network: they send it messages, and it
   decides. So a branch can break the box or the page, but never the way back.
@@ -323,7 +323,7 @@
     const SITE = {{json client}};
     const IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     const API_ENDPOINT = (IS_LOCAL && new URLSearchParams(location.search).get('api')) || SITE.server || '/api';
-    const MAX_MESSAGE_CHARS = 2000;
+    const MAX_MESSAGE_CHARS = 4000;
     const MAX_MESSAGES = 20;
     /* On someone's own plans this site sets no limit: this is what still fits in the longest request a
        program there takes, and the whole conversation goes along. The server's numbers are the same. */
@@ -563,6 +563,38 @@
       watch(post, closed);
       look(post);
       if (places.length) marks(post, places);
+      /* "Point at it": the next click is not the page's. A frame shows which part is meant, and what is known of it goes to the core. */
+      let stop = null;
+      const point = () => {
+        const frame = document.createElement('div');
+        frame.style.cssText = 'all:initial;position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #2f80ed;border-radius:4px;background:#2f80ed22;display:none';
+        document.documentElement.append(frame);
+        const under = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((el) => el !== frame && el !== document.documentElement);
+        const on = (e) => {
+          const el = under(e), b = el && el.getBoundingClientRect();
+          if (b) Object.assign(frame.style, { display: 'block', left: `${b.left - 3}px`, top: `${b.top - 3}px`, width: `${b.width + 2}px`, height: `${b.height + 2}px` });
+        };
+        const words = (el, most) => (el.innerText || el.alt || el.title || '').replace(/\s+/g, ' ').trim().slice(0, most);
+        const tag = (el) => el.cloneNode(false).outerHTML.replace(/<\/[^>]*>$/, '').slice(0, 200);
+        const pick = (e) => {
+          e.preventDefault(); e.stopImmediatePropagation();
+          const el = under(e);
+          if (el) post({ type: 'pointed', label: words(el, 40) || el.tagName.toLowerCase(),
+            about: `${tag(el)} "${words(el, 160)}"${el.parentElement && el !== document.body ? `, inside ${tag(el.parentElement)}` : ''}` });
+          stop();
+        };
+        const swallow = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+        const key = (e) => { if (e.key === 'Escape') { post({ type: 'pointed' }); stop(); } };
+        const all = [['pointermove', on], ['pointerdown', on], ['mousedown', swallow], ['mouseup', swallow], ['click', pick], ['keydown', key]];
+        all.forEach(([name, fn]) => window.addEventListener(name, fn, true));
+        document.documentElement.style.cursor = 'crosshair';
+        stop = () => { all.forEach(([name, fn]) => window.removeEventListener(name, fn, true)); frame.remove(); document.documentElement.style.cursor = ''; stop = null; };
+      };
+      window.addEventListener('message', (e) => {
+        if (!e.data || e.data.wikiware !== 1 || e.data.type !== 'point') return;
+        if (stop) stop();
+        if (e.data.on) point();
+      });
       const restore = () => { if (state.scroll) window.scrollTo(0, state.scroll); };
       const theme = () => post({ type: 'theme', theme: document.documentElement.getAttribute('data-theme'), mode: document.documentElement.getAttribute('data-theme-mode') });
       document.addEventListener('DOMContentLoaded', () => {
@@ -608,11 +640,12 @@
         if (m.type === 'progress') { state = { ...state, progress: m.progress }; drawAll(); }
         if (m.type === 'page') { page = m.page; showPage(); }
         if (m.type === 'look') drawBox();
+        if (m.type === 'point') document.querySelectorAll('iframe[data-wikiware-page]').forEach((f) => f.contentWindow && f.contentWindow.postMessage({ wikiware: 1, type: 'point', on: m.on }, '*'));
         if (m.type === 'event') (events[m.name] || []).forEach((fn) => run(fn, m.detail || {}));
         if (m.type === 'taken' && answers.has(m.id)) { answers.get(m.id)(m.ok); answers.delete(m.id); }
         if (m.type === 'check') {
           const room = (el) => { const b = el.getBoundingClientRect(); return b.width > 20 && b.height > 8 && b.bottom > 0 && b.right > 0 && b.top < innerHeight && b.left < innerWidth; };
-          post({ type: 'typing', found: [...document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=search], [contenteditable]')].some(room) });
+          post({ type: 'typing', found: [...document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=search], [contenteditable], button[aria-expanded=false][aria-controls]')].some(room) });   // or the row that opens into it
         }
       });
       window.wikiware = {
@@ -624,6 +657,7 @@
         send(text) { const id = ++asked; return new Promise((done) => { answers.set(id, done); post({ type: 'send', id, text: String(text) }); }); },
         save(name, value) { this.saved[name] = value; post({ type: 'save', name: String(name), value: JSON.parse(JSON.stringify(value === undefined ? null : value)) }); },
         hold(name, value) { this.held[name] = value; post({ type: 'hold', name: String(name), value: JSON.parse(JSON.stringify(value === undefined ? null : value)) }); },
+        point(on) { post({ type: 'point', on: Boolean(on) }); },
         attach(files) { post({ type: 'attach', files: [...files] }); },
         detach(id) { post({ type: 'detach', id }); },
         undo(id) { post({ type: 'undo', id }); },
@@ -656,6 +690,15 @@
         size: (px) => root.style.setProperty('--story-width', `${px}px`) });
     }
 
+    /* What the visitor pointed at on the page. It goes along with their next words. */
+    let pointing = false, target = null;
+    function point(on) {
+      pointing = on;
+      target = null;
+      tellBox({ type: 'point', on });
+      pushState();
+    }
+
     let boxReady = false, pageDirect = false, lastPage = '', lastBox = '', startTimer = null;
     const waitingEvents = [];
 
@@ -686,6 +729,7 @@
         progress,
         suggest: !messages.length && !branch.patches.length,
         attach: { on: attachOn, note: attachNote, files: attachments.map((a) => ({ id: a.id, name: a.file.name, size: a.file.size, progress: a.progress, uploaded: Boolean(a.upload), failed: a.failed })) },
+        pointing, target: target ? target.label : '',
         mostChars: plans.on ? PLANS_MESSAGE_CHARS : MAX_MESSAGE_CHARS,
         account: { ...own.line, plans: { on: plans.on, level: plans.level } },
         theme: root.getAttribute('data-theme'),
@@ -850,6 +894,12 @@
     function fromPage(m) {
       fromBoth(m, 'page');
       if (m.type === 'visit') { visit.take('page', m); if (m.person) tellBox({ type: 'look' }); }
+      if (m.type === 'pointed' && pointing) {
+        pointing = false;
+        target = m.about ? { label: String(m.label).slice(0, 40), about: String(m.about).slice(0, 700) } : null;
+        pushState();
+        tellBox({ type: 'event', name: 'pointed' });
+      }
       if (m.type === 'scroll' && typeof m.y === 'number') frameState.scroll = m.y;
       if (m.type === 'theme') {
         if (['auto', 'light', 'dark'].includes(m.mode)) frameState.themeMode = m.mode;
@@ -871,6 +921,7 @@
       if (m.type === 'direct') pageDirect = true;
       if (m.type === 'typing' && m.found === false) say({ text: 'Your box no longer shows a place to type. Undo the last change, or use the original box to ask for a fix.' });
       if (m.type === 'send') sendPrompt(m.text, (ok) => tellBox({ type: 'taken', id: m.id, ok }));
+      if (m.type === 'point') point(m.on === true);
       if (m.type === 'attach' && Array.isArray(m.files)) addFiles(m.files.filter((f) => f instanceof File));
       if (m.type === 'detach') removeFile(Number(m.id));
       if (m.type === 'undo') removePatch(String(m.id));
@@ -1096,7 +1147,7 @@
     function pushMessage(msg) {
       messages.push(msg);
       pushState();
-      tellBox({ type: 'event', name: 'notice' });
+      queueMicrotask(() => tellBox({ type: 'event', name: 'notice' }));
     }
 
     /** One message as the box gets it: its words, and the same as HTML with nothing in it but plain formatting. */
@@ -1109,7 +1160,7 @@
       const opened = (msg.opened || []).map((id) => (/^source\/[\w./-]+$/.test(id)
         ? { code: true, name: id.slice(7), href: `${id}.txt` } : /^pictures: /.test(id)
         ? { pictures: true, name: id.slice(10), href: `https://commons.wikimedia.org/w/index.php?ns6=1&search=${encodeURIComponent(id.slice(10))}` } : { code: false, name: String(id), href: `library/docs/${encodeURIComponent(id)}.md` }));
-      return { role: msg.role, kind: msg.kind || null, text: msg.content, html: msg.html, files: msg.files || [],
+      return { role: msg.role, kind: msg.kind || null, text: msg.content, html: msg.html, files: msg.files || [], pointed: msg.target ? msg.target.label : '',
         by: msg.by && !msg.kind ? msg.by : null, opened, patchId: msg.patchId || null, live: live.has(msg.patchId) };
     }
 
@@ -1315,6 +1366,23 @@
     let freeAttach = ATTACH_LOCAL;   // whether the free route takes them (the server says, at load)
     let attachments = [];      // { id, file, upload, progress, failed }
     let attachSeq = 0;
+    /* Where the server asks the free AI itself, files of text go along as words. A picture or a PDF needs an account of the visitor's own. */
+    const FREE_TEXT = Boolean(SITE.free && !GATEWAY);
+    const TEXT_FILES = 4, TEXT_FILE_CHARS = 60000;
+
+    /** A file's words, or null when it is not a file of text. */
+    async function wordsOf(file) {
+      const text = file.size > 4e6 ? '\0' : await file.text().catch(() => '\0');
+      return /[\0\ufffd]/.test(text) ? null : text.slice(0, TEXT_FILE_CHARS);
+    }
+
+    /** The attached files as words, or null when one has none: then the note says which, and nothing is sent. */
+    async function attachedWords() {
+      const read = await Promise.all(attachments.map(async (a) => ({ name: a.file.name, text: await wordsOf(a.file) })));
+      const none = read.find((f) => f.text === null);
+      if (none) setAttachNote(`Free AI here reads files of text, and ${none.name} is not one. Take it off, or sign in to an account of yours below.`);
+      return none ? null : read;
+    }
     let attachPlans = false;   // whether the files above were picked for, or uploaded under, someone's own plans
 
     function setAttachNote(text) {
@@ -1323,7 +1391,7 @@
     }
 
     function refreshAttach() {
-      attachOn = plans.on || freeAttach || own.on;
+      attachOn = plans.on || freeAttach || own.on || FREE_TEXT;
       // Files go up under the sign-in that asks: one already uploaded under another goes again.
       if (attachPlans !== plans.on) {
         attachPlans = plans.on;
@@ -1335,7 +1403,7 @@
     function addFiles(files) {
       if (!attachOn || isLoading || !files.length) return;
       const notes = [];
-      const most = plans.on ? PLANS_MAX_FILES : ATTACH_MAX_FILES, bytes = plans.on ? PLANS_MAX_BYTES : ATTACH_MAX_BYTES;
+      const most = plans.on ? PLANS_MAX_FILES : FREE_TEXT && !own.on ? TEXT_FILES : ATTACH_MAX_FILES, bytes = plans.on ? PLANS_MAX_BYTES : ATTACH_MAX_BYTES;
       for (const file of files) {
         if (attachments.length >= most) { notes.push(`At most ${most} files a message.`); break; }
         if (file.size > bytes) { notes.push(`${file.name} is over ${bytes / 1048576} MB and was left out.`); continue; }
@@ -1344,6 +1412,7 @@
         attachments.push({ id: ++attachSeq, file, upload: null, progress: null, failed: false });
       }
       setAttachNote(notes.join(' '));
+      if (FREE_TEXT && !own.on && !notes.length) void attachedWords();
       pushState();
     }
 
@@ -1855,14 +1924,18 @@
     /** The conversation as the server takes it: plain turns, the most recent ones. */
     function outgoingMessages(onPlans) {
       const said = messages.filter((m) => m.kind !== 'error');
+      const whole = (m, most = Infinity) => {
+        const note = m.target ? `\n\n(They pointed at this part of the page: ${m.target.about}. "This", "it" and "here" mean that part, and a change goes to it alone unless they ask for more.)` : '';
+        return m.content.slice(0, most - note.length) + note;
+      };
       if (onPlans) {
         let room = PLANS_TALK_CHARS;
         const kept = said.slice(-PLANS_MESSAGES).reverse();
-        const cut = kept.findIndex((m) => (room -= m.content.length) < 0);
-        return (cut > 0 ? kept.slice(0, cut) : kept).reverse().map((m) => ({ role: m.role, content: m.content }));
+        const cut = kept.findIndex((m) => (room -= whole(m).length) < 0);
+        return (cut > 0 ? kept.slice(0, cut) : kept).reverse().map((m) => ({ role: m.role, content: whole(m) }));
       }
       return said
-        .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }))
+        .map((m) => ({ role: m.role, content: whole(m, MAX_MESSAGE_CHARS) }))
         .slice(-MAX_MESSAGES);
     }
 
@@ -1870,8 +1943,7 @@
     async function maySend(val) {
       if (!val || isLoading || !base) return false;
       if (suspended) { say({ text: 'Load your version first, or undo or reset it: then ask.' }); return false; }
-      // Where the server asks the free AI itself, a question goes without a sign-in, but not a file.
-      if (!GATEWAY && !own.on && !(SITE.free && !attachments.length)) { setAttachNote('Sign in to an account of yours below first: ' + (SITE.free ? 'free AI here can\u2019t read files.' : 'this page has no AI of its own.')); return false; }
+      if (!GATEWAY && !own.on && !SITE.free) { setAttachNote('Sign in to an account of yours below first: this page has no AI of its own.'); return false; }
       if (!boxHasCode()) return true;
       // A box with code of its own sends only what a person just asked it to: a click or a key press moments ago.
       if (!navigator.userActivation || !navigator.userActivation.isActive) return false;
@@ -1904,7 +1976,8 @@
       setAttachNote('');
       const onOwn = own.on;
       const onPlans = plans.on;
-      if (!onOwn && attachments.length && !(await uploadAttachments())) {
+      const words = FREE_TEXT && !onOwn && attachments.length ? await attachedWords() : [];
+      if (!words || (!onOwn && !FREE_TEXT && attachments.length && !(await uploadAttachments()))) {
         isLoading = false;
         pushState();
         return taken(false);
@@ -1919,7 +1992,8 @@
       taken(true);
       held.draft = '';
       tellBox({ type: 'event', name: 'sent' });
-      messages.push({ role: 'user', content: val, files: files.map((f) => f.name) });
+      messages.push({ role: 'user', content: val, files: files.map((f) => f.name), ...(target ? { target } : {}) });
+      if (target || pointing) point(false);
       startLoadingMessages();
       pushState();
       let changedPage = false;
@@ -1929,6 +2003,7 @@
           messages: outgoingMessages(onPlans),
           visitor: visitorId(),
           attached: files.length,
+          ...(words.length ? { files: words } : {}),
           ...(onPlans ? { plans: true } : {}),
           // Some free sources don't serve Europe. Only a server that asks them itself needs to know.
           ...(SITE.free && !GATEWAY ? { zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}),
@@ -2105,7 +2180,7 @@
         agentView.stop();
         progress = null;
         pushState();
-        tellBox({ type: 'event', name: 'answered', detail: { changedPage } });
+        queueMicrotask(() => tellBox({ type: 'event', name: 'answered', detail: { changedPage } }));   // after the state, so the box finds the answer in it
       }
     }
 
