@@ -290,7 +290,8 @@
     <button type="button" class="linklike" id="undoLast">Undo last</button>
     <button type="button" class="linklike" id="resetBranch">Reset to published</button>
     <p class="bar__note" id="barNote" role="status" hidden><span id="barNoteText"></span>
-      <button type="button" class="linklike" id="barNoteButton" hidden></button></p>
+      <button type="button" class="linklike" id="barNoteButton" hidden></button>
+      <button type="button" class="linklike" id="barNoteOther" style="margin-left: 10px" hidden></button></p>
 {{#if harness}}
     <div class="bar__work" id="workbench" hidden>
       <iframe id="workFrame" title="What the coding AI is doing"></iframe>
@@ -1025,7 +1026,7 @@
     /* ─────────────────────────────────────────────────────── *
      *  "Your version" bar and the changes view                *
      * ─────────────────────────────────────────────────────── */
-    let note = null;   // { text, button, act }: something the core has to say in its bar
+    let note = null;   // { text, button, act, other, actOther }: something the core has to say in its bar
 
     function renderBar() {
       const n = branch.patches.length;
@@ -1042,6 +1043,8 @@
       $('barNoteText').textContent = note ? note.text : '';
       $('barNoteButton').hidden = !(note && note.button);
       $('barNoteButton').textContent = note && note.button ? note.button : '';
+      $('barNoteOther').hidden = !(note && note.other);
+      $('barNoteOther').textContent = note && note.other ? note.other : '';
       placeBox();
     }
     function placeBox() { root.style.setProperty('--bar-height', `${$('bar').hidden ? 0 : $('bar').offsetHeight}px`); }
@@ -1049,6 +1052,7 @@
     function say(next) { note = next; renderBar(); }
 
     $('barNoteButton').addEventListener('click', () => note && note.act && note.act());
+    $('barNoteOther').addEventListener('click', () => note && note.actOther && note.actOther());
     $('loadMine').addEventListener('click', () => { suspended = false; note = null; render(); });
     $('boxToggle').addEventListener('click', () => { boxOff = !boxOff; note = null; render(); });
 
@@ -1839,6 +1843,8 @@
         started = (await bw.runTurn({
           prompt,
           ...(files.length ? { attachments: files } : {}),
+          // Some free models may not serve visitors in Europe: the gateway leaves them out when told. Only this goes along, not the time zone.
+          ...(!onPlans && new RegExp(GATEWAY.eea).test(Intl.DateTimeFormat().resolvedOptions().timeZone) ? { region: 'eea' } : {}),
           council: {
             peers: [peer],
             secretary: { id: 'secretary', role: 'secretary', color: '#64748b' },
@@ -2025,6 +2031,8 @@
       const wanted = QUERY.has('harness') ? QUERY.get('harness') !== '0' : on;
       const harness = harnessIn($('workFrame'), { address, repo });
       let turn = 0;   // a newer wish ends the work on the one before
+      // ?harness=test is for trying it out: the gateway ranks its AIs by few runs, and a test is no visitor's choice.
+      const tellGateway = (id, good) => { if (QUERY.get('harness') !== 'test') harness.rate(id, good); };
       const show = (yes) => { $('workbench').hidden = !yes; renderBar(); };
       const get = async (url, headers) => {
         const res = await fetch(url, { headers });
@@ -2087,16 +2095,11 @@
           const taken = carrying.carry(got.step, { page: [page], read: () => source });
           const ops = carrying.replaces(got.step, page, applyReplaces(base.source, before));
           const left = got.step ? carrying.sayLeft(ops ? [page] : [], taken.left.filter((x) => x.path !== page)) : '';
-          if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { console.warn('[wikiware] the harness made nothing this page can show', left); if (got.step) harness.rate(got.id, false); return; }
+          if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { console.warn('[wikiware] the harness made nothing this page can show', left); if (got.step) tellGateway(got.id, false); return; }
           while (isLoading) await new Promise((r) => setTimeout(r, 500));
           if (mine !== turn || (quick && !branch.patches.some((p) => p.id === id))) return;   // undone, or asked for something else meanwhile
           const better = { id, ops: ops.map((op) => ({ type: 'replace', ...op })), prompt: wish, by: `${got.by.harness} on ${got.by.model}`, at: Date.now(),
             reply: [words(got.reply), got.cut && 'It ran out of time, so this may be unfinished.', left].filter(Boolean).join('\n\n') };
-          const first = await looked, quickly = quick && await looks();
-          if (!put(id, better)) return harness.rate(got.id, false);
-          const wrong = await trial();
-          // A coding AI can call a change done that nobody sees. A quick version that does show something is then the better one.
-          const nothing = !wrong && differ(first, quickly) && same(first, await looks());
           const use = (patch, words) => {
             Object.assign(said, { kind: 'patch', patchId: id, content: words, html: undefined });
             saveBranch();
@@ -2105,19 +2108,37 @@
             // After the state, so the box finds the change in it. Only while nothing newer was said.
             if (said === messages.at(-1)) queueMicrotask(() => tellBox({ type: 'event', name: 'redone', detail: { patchId: id, text: words } }));
           };
-          if (wrong || nothing) {
-            console.warn('[wikiware] the harness\'s change', wrong ? `stopped with an error: ${wrong}` : 'changes nothing that shows');
-            harness.rate(got.id, false);
-            branch.patches = quick ? branch.patches.map((p) => (p.id === id ? quick : p)) : branch.patches.filter((p) => p.id !== id);
-            return render();
-          }
-          use(better, better.reply);
-          // The gateway counts one word per run, so the visitor gets a moment to think better of it.
-          setTimeout(() => harness.rate(got.id, branch.patches.includes(better)), 30000);
-          if (quick) say({ text: 'You are now looking at a coding AI\u2019s version of this change.', button: 'Go back to the quick version', act: () => {
+          /* The visitor chooses between the two versions. The gateway hears once how this one did, from someone who has seen it: whether they chose it. Time alone says nothing. */
+          let rated = false;
+          const rate = (good) => { if (!rated) tellGateway(got.id, good); rated = true; };
+          const offer = () => say({ text: 'A coding AI has made its own version of this change.', button: 'Look at it', act: look });
+          async function look() {
             say(null);
-            if (put(id, quick)) use(quick, quick.reply);
-          } });
+            if (quick && !branch.patches.includes(quick)) return;
+            const first = await looked, quickly = quick && await looks();
+            const fits = put(id, better), wrong = fits && await trial();
+            // A coding AI can call a change done that nobody sees.
+            const nothing = fits && !wrong && differ(first, quickly) && same(first, await looks());
+            if (!fits || wrong || nothing) {
+              console.warn('[wikiware] the harness\'s change', !fits ? 'does not fit any more' : wrong ? `stopped with an error: ${wrong}` : 'changes nothing that shows');
+              rate(false);
+              if (fits) branch.patches = quick ? branch.patches.map((p) => (p === better ? quick : p)) : branch.patches.filter((p) => p !== better);
+              render();
+              if (quick) say({ text: `The coding AI\u2019s version ${nothing ? 'changes nothing you can see' : 'does not work here'}. You are looking at the quick version.` });
+              return;
+            }
+            use(better, better.reply);
+            const keep = () => { say(null); if (branch.patches.includes(better)) rate(true); };
+            if (!quick) say({ text: 'A coding AI made this version.', button: 'Keep it', act: keep });
+            else say({ text: 'You are now looking at the coding AI\u2019s version.', other: 'Keep it', actOther: keep, button: 'Go back to the quick version', act: () => {
+              say(null);
+              if (!branch.patches.includes(better) || !put(id, quick)) return;
+              rate(false);
+              use(quick, quick.reply);
+              offer();
+            } });
+          }
+          if (quick) offer(); else await look();
         } catch (err) {
           console.warn(`[wikiware] harness, ${err.kind || 'error'}:`, err.message);
           if (mine === turn && quick && !['stopped', 'unsupported'].includes(err.kind)) say({ text: 'A coding AI also tried this change and didn\u2019t finish. You are looking at the quick version.' });

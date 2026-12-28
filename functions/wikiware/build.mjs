@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const settings = createRequire(import.meta.url)('./settings.js');
 const { readStory } = createRequire(import.meta.url)('./story.js');
+const { EEA_ZONE } = createRequire(import.meta.url)('./free.js');
 const { site, words, marks, copilot, code } = settings;
 // A gateway marked `here` is asked by the server only: the pages learn that free AI exists and nothing about where.
 const byServer = Boolean(settings.gateway && settings.gateway.here);
@@ -68,7 +69,7 @@ const view = {
   // What the core is told of the site: nothing here is private, since every visitor's browser gets it.
   client: {
     label: site.label, server: site.server || '', images: site.images, work: marks.work, page: words.page,
-    gateway: gateway ? { name: gateway.name, title: gateway.title, icon: gateway.icon, lead: gateway.lead || '', web: gateway.web, app: marks.app, plansApp: marks.plansApp } : null,
+    gateway: gateway ? { name: gateway.name, title: gateway.title, icon: gateway.icon, lead: gateway.lead || '', web: gateway.web, app: marks.app, plansApp: marks.plansApp, eea: EEA_ZONE.source } : null,
     free: Boolean(gateway) || byServer,
     // The gateway's window for a visitor's own subscriptions. Only a site entered at that gateway can use it, so only a site that names it offers it.
     ownPlans: (byServer && settings.gateway.window) || '',
