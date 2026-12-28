@@ -177,6 +177,14 @@
         position: absolute;
       }
     }
+
+    /* On the narrowest phones a table's long words would push it past the edge.
+       A little smaller, it fits, and no word is split. */
+    @media (max-width: 359px) {
+      .cv-document table {
+        zoom: 0.86;
+      }
+    }
   </style>
 </head>
 

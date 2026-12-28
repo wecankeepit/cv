@@ -70,6 +70,7 @@ module.exports = {
             ["pages/story.js", "the question marks beside parts of the site, and the panel that shows how each part came to be"],
             ["pages/harness.js", "hands a wish to a coding harness that works on the public code in the visitor's browser; off here"],
             ["pages/carry.js", "takes what such a harness changed over to the page"],
+            ["pages/check.js", "measures a changed page in a frame nobody sees, before a visitor is offered it"],
             ["story.js", "makes what the question marks open out of the list of passages, at build time"],
             ["free.js", "free models: which ones to ask, and asking them from a server"],
             ["json.js", "reads the JSON a model writes, mending what models often get wrong"],

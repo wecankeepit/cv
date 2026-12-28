@@ -1916,8 +1916,8 @@ exports.wikiware = onRequest(
                 console.warn(`[wikiware] own account, ${error.account}: ${error.detail}`);
                 return res.status({ signin: 401, credit: 402, busy: 429, file: 400 }[error.account] || 502).json({ error: error.message, account: error.account });
             }
-            if (error instanceof UsedUp) return res.status(503).json({ error: "Today\u2019s free AI is used up. It comes back at midnight UTC, or you can use AI you\u2019ve already paid for." });
-            if (error.message === "no free model answered") return res.status(503).json({ error: "No free AI model is available right now. Try again later, or use AI you\u2019ve already paid for." });
+            if (error instanceof UsedUp) return res.status(503).json({ error: "Today\u2019s free AI is used up. It comes back at midnight UTC, or you can use your own AI, free or paid." });
+            if (error.message === "no free model answered") return res.status(503).json({ error: "No free AI model is available right now. Try again later, or use your own AI, free or paid." });
             const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
             console.error(`[wikiware] ERROR after ${elapsed}s:`, {
                 message: error.message,

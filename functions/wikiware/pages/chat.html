@@ -24,6 +24,7 @@
   <script src="story.js"></script>
 {{#if harness}}
   <script src="carry.js"></script>
+  <script src="check.js"></script>
   <script src="harness.js"></script>
 {{/if}}
   <style>
@@ -126,6 +127,8 @@
       min-width: 0;
       height: 54px;
       border: 0;
+      border-radius: 6px;
+      background: #fff;   /* its page is a light one, whatever the theme here */
     }
 
     .linklike {
@@ -2079,27 +2082,107 @@
       const same = (a, b) => Boolean(a && b && a.under === b.under && a.sum === b.sum);
       const differ = (a, b) => Boolean(a && b && a.under === b.under && a.sum !== b.sum);
 
+      /** How the page with these changes turns out, by the name of the view: measured in a frame nobody sees. */
+      async function found(patches) {
+        const html = compose(base.source, 'page', null, patches), out = {};
+        for (const view of pageCheck.views) {
+          const frame = document.createElement('iframe');
+          Object.assign(frame, { src: 'frame.html', tabIndex: -1 });
+          frame.setAttribute('sandbox', 'allow-scripts');
+          frame.setAttribute('aria-hidden', 'true');
+          // Within the window, since a browser lets a frame outside it stand still.
+          frame.style.cssText = `position:fixed;left:0;top:0;z-index:-1;opacity:0;pointer-events:none;border:0;width:${view.width}px;height:${view.height}px`;
+          out[view.name] = await new Promise((done) => {
+            const hear = (e) => {
+              if (e.source !== frame.contentWindow || !e.data || e.data.wikiware !== 1) return;
+              if (e.data.type === 'want-page') frame.contentWindow.postMessage({ wikiware: 1, type: 'page', html: `<!DOCTYPE html><script>(${pageCheck.measure})(${JSON.stringify(view)});<\/script>${html}` }, '*');
+              if (e.data.type === 'measured') end(e.data.found);
+            };
+            const late = setTimeout(() => end({ failed: 'it took too long' }), 20000);
+            const end = (value) => { clearTimeout(late); window.removeEventListener('message', hear); frame.remove(); done(value); };
+            window.addEventListener('message', hear);
+            document.body.append(frame);
+          });
+          if (out[view.name].failed) console.warn(`[wikiware] the page could not be measured (${view.name}):`, out[view.name].failed);
+        }
+        return out;
+      }
+
+      /** What the harness is told besides the wish: how the version it starts from turned out. */
+      const noteOf = ({ faults, facts, same }) => {
+        const list = (title, lines) => (lines.length ? [title, ...lines.map((line) => `- ${line}`)] : []);
+        return ['', '', '---', `A note from the page, not the visitor's words: a first version of this wish is already in ${page}. Measured in a browser, against the page before it:`,
+          ...list('It changed:', facts), ...list('It left as it was:', same), ...list('What is wrong with it:', faults),
+          'Go through the wish part by part and look for each in these lists. Keep what is right, and correct or finish what is not: what the wish asks for must not stand under "left as it was". If all of it is done, change nothing.',
+          'End with one or two plain sentences to the visitor about the change as a whole.'].join('\n');
+      };
+
+      /** The public page with the visitor's changes and the quick one in it, and the way back: what became of it, as the operations of the change `id`. */
+      function twinOf(source, before, quick, id) {
+        const missed = new Set(), plain = compose(source, 'page', null, before);
+        const start = quick ? compose(source, 'page', missed, [...before, quick]) : plain;
+        // The parts of the quick change that concern the box, or words only this copy of the page has, stay as they are.
+        const kept = quick ? quick.ops.filter((op, i) => placeOf(op) !== 'page' || missed.has(`${id}:${i}`)) : [];
+        const ops = (text) => {
+          const own = [];
+          for (const [type, tag] of [['css', 'style'], ['js', 'script']]) {
+            text = text.replace(new RegExp(`<${tag} data-wikiware-change="${id}">\\n?([\\s\\S]*?)\\n?</${tag}>\\n?`, 'g'), (_, code) => { if (code.trim()) own.push({ type, code }); return ''; });
+          }
+          const diff = carrying.whole(page, plain, text);
+          const swaps = diff ? carrying.replaces(diff, page, applyReplaces(base.source, [...before, { id, ops: kept }])) : [];
+          return swaps && [...kept, ...swaps.map((op) => ({ type: 'replace', ...op })), ...own];
+        };
+        return { start, ops };
+      }
+
       /** Works on a wish. `before` is what the visitor had when they asked, `looked` how that looked; `said` the message that told them of the quick change `quick`, if there is one. */
       async function improve({ wish, before, looked, quick, said }) {
-        if (!wanted) return;
+        if (!wanted || (quick && !quick.ops.some((op) => placeOf(op) === 'page'))) return;   // the box is no part of the public page
         harness.stop();
-        const mine = ++turn;
+        const mine = ++turn, began = Date.now();
         const id = quick ? quick.id : `h${Date.now().toString(36)}`;
         try {
           show(true);
           if (!(await harness.can())) return;
           const commit = (await get(`https://api.github.com/repos/${repo}/commits/HEAD`, { Accept: 'application/vnd.github.sha' })).trim();
           const source = await get(`https://raw.githubusercontent.com/${repo}/${commit}/${page}`);
-          const { ticket } = tickets ? await post({ workTicket: true, pow: await solveProofOfWork() }).catch(() => ({})) : {};
-          const got = await harness.work({ wish, commit, ticket, patch: carrying.whole(page, source, compose(source, 'page', null, before)) });
-          const taken = carrying.carry(got.step, { page: [page], read: () => source });
-          const ops = carrying.replaces(got.step, page, applyReplaces(base.source, before));
-          const left = got.step ? carrying.sayLeft(ops ? [page] : [], taken.left.filter((x) => x.path !== page)) : '';
-          if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { console.warn('[wikiware] the harness made nothing this page can show', left); if (got.step) tellGateway(got.id, false); return; }
+          /* It starts from the quick version, knowing how that turned out. Its own version is measured the same way, and what is wrong with it goes back to it once. */
+          const twin = twinOf(source, before, quick, id);
+          const was = await found(before), first = quick && pageCheck.compare(was, await found([...before, quick]), wish);
+          if (first) console.info('[wikiware] the quick version', JSON.stringify(first));
+          let start = twin.start, tried = first, got = null, best = null;
+          for (let round = 0; round < 2; round++) {
+            if (mine !== turn) return;
+            const { ticket } = tickets ? await post({ workTicket: true, pow: await solveProofOfWork() }).catch(() => ({})) : {};
+            try {
+              got = await harness.work({ wish: wish + (tried ? noteOf(tried) : ''), commit, ticket, patch: carrying.whole(page, source, start) });
+            } catch (err) { if (!best || err.kind === 'stopped') throw err; console.warn(`[wikiware] harness, second round, ${err.kind || 'error'}:`, err.message); break; }
+            if (!got.step) break;
+            const taken = carrying.carry(got.step, { page: [page], read: () => start });
+            const text = taken.files.length ? taken.files[0].text : null, ops = text && twin.ops(text);
+            if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { tellGateway(got.id, false); break; }
+            const report = pageCheck.compare(was, await found([...before, { id, ops }]), wish);
+            console.info('[wikiware] the harness\'s version', JSON.stringify(report));
+            if (!best || report.faults.length <= best.report.faults.length) best = { got, ops, report, left: carrying.sayLeft([page], taken.left) };
+            if (!report.faults.length || Date.now() - began > 8 * 60000) break;
+            start = text;
+            tried = report;
+          }
+          const unchanged = got && !got.step && !got.cut;
+          if (!best) {
+            if (quick && mine === turn) say({ text: unchanged ? 'A coding AI has looked over this change and left it as it is.' : 'A coding AI also tried this change and didn\u2019t finish. You are looking at the quick version.' });
+            return console.warn('[wikiware] the harness made nothing this page can show');
+          }
+          got = best.got;
+          if (quick && best.report.faults.length > first.faults.length) {
+            tellGateway(got.id, false);
+            if (mine === turn) say({ text: 'A coding AI also tried this change, but its version had more faults. You are looking at the quick version.' });
+            return;
+          }
           while (isLoading) await new Promise((r) => setTimeout(r, 500));
           if (mine !== turn || (quick && !branch.patches.some((p) => p.id === id))) return;   // undone, or asked for something else meanwhile
-          const better = { id, ops: ops.map((op) => ({ type: 'replace', ...op })), prompt: wish, by: `${got.by.harness} on ${got.by.model}`, at: Date.now(),
-            reply: [words(got.reply), got.cut && 'It ran out of time, so this may be unfinished.', left].filter(Boolean).join('\n\n') };
+          const better = { id, ops: best.ops, prompt: wish, by: `${got.by.harness} on ${got.by.model}`, at: Date.now(),
+            reply: [words(got.reply), got.cut && 'It ran out of time, so this may be unfinished.', best.left].filter(Boolean).join('\n\n') };
           const use = (patch, words) => {
             Object.assign(said, { kind: 'patch', patchId: id, content: words, html: undefined });
             saveBranch();

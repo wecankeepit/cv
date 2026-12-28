@@ -64,6 +64,7 @@ module.exports = {
             ["functions/wikiware/pages/visit.js", "records the screen as the visitor has it, in the browser"],
             ["functions/wikiware/pages/harness.js", "hands a wish to a coding harness that works on the public code in the visitor's browser; off unless the settings name one"],
             ["functions/wikiware/pages/carry.js", "takes what such a harness changed over to this site's own page"],
+            ["functions/wikiware/pages/check.js", "measures a changed page in a frame nobody sees, before a visitor is offered it"],
             ["functions/wikiware/pages/story.js", "the question marks beside parts of the site, and the panel that shows how each part came to be"],
             ["functions/wikiware/story.js", "makes what the question marks open out of annotations.json, at build time"],
             ["functions/wikiware/server.js", "the server behind the box: writes the prompt you are reading, checks the answer, records the turn"],

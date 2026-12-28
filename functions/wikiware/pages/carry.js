@@ -15,7 +15,7 @@
  * On a site that keeps a visitor's changes as replacements in the finished page (cv), `replaces` gives the same change in that form:
  *
  *   replaces(diff, path, page) -> [{ find, replace }], each found once in the page, or null when a part of the file isn't in it
- *   whole(path, before, after) -> a diff of one file, for a harness that is to start from what the visitor has now
+ *   whole(path, before, after) -> a diff of one file: what a harness is to start from, or what became of it
  *
  * It runs in a page as in Node: carrying.carry there, require("./carry").carry here.
  */
@@ -188,18 +188,42 @@ function replaces(diff, path, page) {
     return out;
 }
 
-/** A diff that takes `before` to `after`, or "" when they are the same: one hunk, from the first line that differs to the last. */
+const MAX_CELLS = 16_000_000;
+
+/** A diff that takes `before` to `after`, or "" when they are the same: a part for every place that changed, as git makes it. */
 function whole(path, before, after) {
     if (before === after) return "";
     const [a, b] = [before, after].map((text) => (text === "" ? [] : text.replace(/\n$/, "").split("\n").map((l, i, all) => (i === all.length - 1 && !text.endsWith("\n") ? `${l}\n\\ No newline at end of file` : l))));
     let top = 0, end = 0;
     while (top < Math.min(a.length, b.length) && a[top] === b[top]) top++;
     while (end < Math.min(a.length, b.length) - top && a.at(-1 - end) === b.at(-1 - end)) end++;
-    const from = Math.max(0, top - 3), after3 = Math.min(end, 3);
-    const span = (all) => { const n = all.length - end + after3 - from; return `${n ? from + 1 : from},${n}`; };
-    return [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, `@@ -${span(a)} +${span(b)} @@`,
-        ...a.slice(from, top).map((l) => ` ${l}`), ...a.slice(top, a.length - end).map((l) => `-${l}`), ...b.slice(top, b.length - end).map((l) => `+${l}`),
-        ...a.slice(a.length - end, a.length - end + after3).map((l) => ` ${l}`)].join("\n") + "\n";
+    // The longest run of lines both have between those two; two very long and very different texts are taken as changed throughout.
+    const n = a.length - end - top, m = b.length - end - top, lines = [];
+    const rest = n * m <= MAX_CELLS ? Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)) : null;
+    if (rest) for (let i = n - 1; i >= 0; i--) for (let k = m - 1; k >= 0; k--) rest[i][k] = a[top + i] === b[top + k] ? rest[i + 1][k + 1] + 1 : Math.max(rest[i + 1][k], rest[i][k + 1]);
+    const put = (sign, text) => lines.push({ sign, text });
+    a.slice(0, top).forEach((l) => put(" ", l));
+    for (let i = 0, k = 0; i < n || k < m;) {
+        if (rest && i < n && k < m && a[top + i] === b[top + k]) { put(" ", a[top + i++]); k++; }
+        else if (i < n && (!rest || k >= m || rest[i + 1][k] >= rest[i][k + 1])) put("-", a[top + i++]);
+        else put("+", b[top + k++]);
+    }
+    a.slice(a.length - end).forEach((l) => put(" ", l));
+    const out = [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`];
+    let old = 0, now = 0, at = 0;
+    while (at < lines.length) {
+        const first = lines.findIndex((l, k) => k >= at && l.sign !== " ");
+        if (first < 0) break;
+        // Until seven lines in a row are the same: three after this change and three before the next.
+        let last = first;
+        for (let k = first; k < lines.length && k - last < 7; k++) if (lines[k].sign !== " ") last = k;
+        const from = Math.max(at, first - 3), to = Math.min(lines.length, last + 4), part = lines.slice(from, to);
+        old += from - at; now += from - at;
+        const count = (sign) => part.filter((l) => l.sign !== sign).length, span = (start, many) => `${many ? start + 1 : start},${many}`;
+        out.push(`@@ -${span(old, count("+"))} +${span(now, count("-"))} @@`, ...part.map((l) => l.sign + l.text));
+        old += count("+"); now += count("-"); at = to;
+    }
+    return out.join("\n") + "\n";
 }
 
 return { carry, replaces, whole, sayLeft, readDiff, among };
