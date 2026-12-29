@@ -13,6 +13,9 @@ the parts, so styles and scripts of the page can find them:
 - `[data-entry="ID"]`: an entry. Where it takes several rows or lines, all of them carry the same ID.
 - `data-section="NAME"`, on headings and entries: the section they belong to.
 
+So a color or size set on `.cv-document`, on a heading or on an entry doesn't reach its words: the spans inside have their own. Name the spans, as in
+`.cv-document [data-heading="section"] span`, with `!important`. Setting one size for all spans also shrinks the name at the top and the headings, which are larger.
+
 **The prompt box** below the page, and how a visitor's change is made and kept, is `functions/wikiware/`. A change to the page doesn't need it.
 
 - `functions/wikiware.settings.js`: the name, wording and addresses of this site.
