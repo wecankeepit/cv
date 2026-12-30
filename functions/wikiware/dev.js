@@ -52,7 +52,7 @@ if (settings.copilot) settings.copilot.clientId = 'local-stand-in';
 const accounts = require('./accounts');
 
 const { GoogleGenAI } = require('@google/genai');
-const { handleTurn, cleanBranch, hashOf, parseJson, bodyOf, sourceOf, boxOf } = require('./server')._test;
+const { handleTurn, cleanTried, cleanBranch, hashOf, parseJson, bodyOf, sourceOf, boxOf } = require('./server')._test;
 
 const PUBLIC = path.join(settings.code.root, settings.code.out);
 require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'build.mjs')], { stdio: 'inherit', env: process.env });
@@ -276,6 +276,11 @@ const go = document.createElement('button'); go.textContent = 'Leave'; go.onclic
                 const told = String(prompt).includes('it stopped with this error');
                 return send(res, 200, { text: JSON.stringify({ reply: told ? 'Added the button, second try.' : 'Added the button.', ops: [{ type: 'js', code: told ? 'document.body.dataset.ok = "1";' : 'notDefinedAnywhere();' }] }), by: model });
             }
+            // A change that can't be read on the dark page, until it is told so.
+            if (mode === 'stub-faint') {
+                const told = String(prompt).includes('The page tried your last change');
+                return send(res, 200, { text: JSON.stringify({ reply: told ? 'Green, second try.' : 'Green.', ops: [{ type: 'css', code: '.cv-document [data-heading="section"] span { color: #0b5d1e !important; }' + (told ? '\n[data-theme=dark] .cv-document [data-heading="section"] span { color: #8fd19e !important; }' : '') }] }), by: model });
+            }
             if (mode === 'stub-quota') {
                 return send(res, 429, { kind: 'quota', message: "you have used today's 5 free runs; it resets at 00:00 UTC" });
             }
@@ -395,13 +400,14 @@ const go = document.createElement('button'); go.textContent = 'Leave'; go.onclic
                 const on = process.argv.includes('--agent');
                 return send(res, 200, { type: 'hello', agent: on, attach: on, wake: on ? '/wake-stub' : null });
             }
-            const { messages, branch, visitor, pending, settle, free, agentFailed, needs, pass, files, tier, plans, quick, broke } = body;
+            const { messages, branch, visitor, pending, settle, free, agentFailed, needs, pass, files, tier, plans, quick, broke, tried } = body;
             const ownKey = typeof pass === 'string' ? accounts.openPass(pass) : null;
             if (pass && !ownKey) return send(res, 401, { error: 'Your sign-in has run out.', account: 'signin' });
             const result = await handleTurn(ai, {
                 plans: plans === true,
                 quick: quick === true && !(body.attached > 0),
                 broke: typeof broke === 'string' && broke ? broke : null,
+                tried: cleanTried(tried),
                 own: ownKey ? accounts.asker(ownKey, { files, tier }) : null,
                 messages,
                 branch: cleanBranch(branch),

@@ -9,8 +9,13 @@
  *   const views = pageCheck.views;                       wide, dark and narrow: { name, width, height, dark }
  *   `(${pageCheck.measure})(${JSON.stringify(view)})`    first script of the page in its frame; once loaded it posts
  *                                                        { wikiware: 1, type: "measured", found } to the page around it
- *   pageCheck.compare(before, after, wish) -> { faults, facts, same }     lists of words: what is wrong, what changed, what is as it was;
+ *   pageCheck.compare(before, after, wish) -> { faults, facts, same, bad }  lists of words: what is wrong, what changed, what is as it was; `bad`
+ *                                                        is a number to compare versions by, where doing nothing is worst;
  *                                                        each side: what was found, by the name of the view
+ *
+ *   pageCheck.shows(found) -> lines                      what stands on that page, for an AI that knows only its code
+ *
+ *   pageCheck.alike(a, b) -> boolean                     whether nothing differs that can be seen or clicked
  *
  * The frame has to be a sandboxed one without the site's address, since a changed page runs in it.
  */
@@ -140,26 +145,128 @@ function measure(view) {
         return { kinds, faint, largest, named };
     }
 
+    /** What ::before and ::after draw out of the flow: signs, dots and lines. */
+    function signs() {
+        const out = [];
+        for (const el of [...document.body.querySelectorAll("*")].slice(0, 20000)) for (const part of ["::before", "::after"]) {
+            const p = getComputedStyle(el, part);
+            if (p.position !== "absolute" || /^(none|normal)$/.test(p.content) || p.display === "none" || p.visibility !== "visible" || +p.opacity < 0.05) continue;
+            let home = el;
+            while (home !== document.documentElement && getComputedStyle(home).position === "static") home = home.parentElement;
+            const px = (name) => parseFloat(p[name]) || 0, h = home.getBoundingClientRect(), words = p.content !== '""';
+            const left = h.left + home.clientLeft + parseFloat(p.left) + px("marginLeft"), top = h.top + home.clientTop + parseFloat(p.top) + px("marginTop");
+            const border = p.boxSizing !== "border-box", wide = parseFloat(p.width) + (border ? px("paddingLeft") + px("borderLeftWidth") + px("borderRightWidth") : 0), high = parseFloat(p.height) + (border ? px("paddingTop") + px("borderTopWidth") + px("borderBottomWidth") : 0);
+            if (![left, top, wide, high].every(Number.isFinite)) continue;
+            const inks = words ? [p.color] : [p.backgroundColor, ...["Left", "Right", "Top", "Bottom"].filter((side) => px(`border${side}Width`)).map((side) => p[`border${side}Color`])], under = ground(el);
+            const ink = inks.map(colorOf).sort((a, b) => b[3] - a[3])[0], thin = !words && Math.min(wide, high) <= 24;
+            if (!words && !ink[3] && p.backgroundImage === "none") continue;
+            const [a, b] = under ? [light(over(ink, under)), light(under)].sort((x, y) => y - x) : [1, 0];
+            out.push({ part, words, thin, ink: under ? hex(over(ink, under)) : hex(ink), ratio: p.backgroundImage === "none" ? (a + 0.05) / (b + 0.05) : 21, at: nameOf(el), of: (el.closest("[data-section]") || { dataset: {} }).dataset.section || "",
+                what: words ? p.content.slice(0, 20) : `shape ${Math.round(wide)} px wide and ${Math.round(high)} px high`, box: showing(el, { left, top, right: left + wide, bottom: top + high }) });
+        }
+        return out;
+    }
+    /** The same signs counted: one line for all that differ only in how high they are and where they stand. */
+    function drawings(drawn) {
+        const out = new Map();
+        for (const d of drawn) {
+            if (!d.box) continue;
+            const what = d.words ? d.what : d.what.replace(/ and \d+ px high$/, (high) => (parseInt(high.slice(5), 10) > 24 ? " and higher" : high)), key = `${d.part} ${what} ${d.of}`;
+            const one = out.get(key) || { key, part: d.part, what, of: d.of, at: d.at, ink: d.ink, count: 0, ratio: 21 };
+            one.count++; one.ratio = Math.min(one.ratio, +d.ratio.toFixed(1));
+            out.set(key, one);
+        }
+        return [...out.values()].slice(0, 30);
+    }
+
+    /** Words that are cut off at the right and can't be scrolled to. */
+    function beyond() {
+        const out = [];
+        for (const el of [...document.body.querySelectorAll("*")].slice(0, 20000)) {
+            const words = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName) ? "" : ownWords(el);
+            if (!words || getComputedStyle(el).visibility !== "visible") continue;
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const box = range.getBoundingClientRect();
+            if (!room(box)) continue;
+            for (let up = el; up; up = up.parentElement) {
+                const s = getComputedStyle(up), b = up.getBoundingClientRect();
+                if (s.display === "none" || +s.opacity < 0.05 || /auto|scroll/.test(s.overflowX)) break;
+                if (s.display === "inline" || !/hidden|clip/.test(s.overflowX)) continue;
+                // What is folded or kept for screen readers only isn't cut off.
+                if (b.width < 3 || b.height < 3) break;
+                if (box.right > (up === document.body || up === document.documentElement ? innerWidth : b.right) + 4) { out.push(words.slice(0, 60)); break; }
+            }
+        }
+        return out;
+    }
+
+    /** Words that a line breaks in the middle. What is longer than 24 characters from space to space, such as an address, has to break somewhere. */
+    function broken(all) {
+        const out = [];
+        for (const { el } of all) {
+            if (/auto/.test(getComputedStyle(el).hyphens)) continue;
+            for (const c of el.childNodes) {
+                if (c.nodeType !== 3 || !c.data.trim()) continue;
+                const range = document.createRange();
+                range.selectNodeContents(c);
+                if (range.getClientRects().length < 2) continue;
+                for (const run of c.data.matchAll(/\S+/g)) for (const m of run[0].length > 24 ? [] : run[0].matchAll(/[\p{L}\p{N}]{4,}/gu)) {
+                    range.setStart(c, run.index + m.index); range.setEnd(c, run.index + m.index + m[0].length);
+                    const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+                    if (lines.length > 1 && lines.at(-1).top > lines[0].top + 3) out.push(m[0]);
+                }
+            }
+        }
+        return out.slice(0, 500);
+    }
+
+    /** Pictures that lost their proportions, by more than a tenth. */
+    const squeezed = () => [...document.querySelectorAll("img")].filter((el) => {
+        const b = el.getBoundingClientRect();
+        return el.naturalWidth > 1 && room(b) && showing(el, b) && getComputedStyle(el).objectFit === "fill" && Math.abs(Math.log((el.clientWidth / el.clientHeight) / (el.naturalWidth / el.naturalHeight))) > 0.1;
+    }).map((el) => el.currentSrc.slice(0, 200));
+
+    /** The innermost part that reaches furthest beyond the right edge, with its measure. */
+    function widest() {
+        const far = [...document.body.querySelectorAll("*")].slice(0, 20000).map((el) => ({ el, b: el.getBoundingClientRect() })).filter(({ el, b }) => b.right > innerWidth + 2 && room(b) && showing(el, b));
+        if (!far.length) return "";
+        const most = Math.max(...far.map(({ b }) => b.right)), { el, b } = far.filter((f) => f.b.right > most - 2).at(-1);
+        const long = plain(el.innerText || "").split(" ").sort((x, y) => y.length - x.length)[0] || "";
+        return `${plain(el.cloneNode(false).outerHTML.replace(/<\/[^>]*>$/, "")).slice(0, 160)} "${plain(el.innerText || "").slice(0, 60)}", ${Math.round(b.width)} px wide, from ${Math.round(b.left)} to ${Math.round(b.right)} px${long.length > 24 ? `, with the long word "${long.slice(0, 80)}"` : ""}`;
+    }
+
+    /** All that shows in one number: place, words, colors and type, also of what ::before and ::after draw. */
+    function sum() {
+        let n = 5381;
+        const add = (text) => { for (let i = 0; i < text.length; i++) n = (Math.imul(n, 33) ^ text.charCodeAt(i)) >>> 0; };
+        const dress = (s) => [s.color, s.textDecorationLine, s.fontFamily, s.fontSize, s.fontWeight, s.fontStyle, s.backgroundColor, s.backgroundImage, s.boxShadow, s.borderTop, s.borderBottom, s.borderLeft, s.borderRight, s.borderRadius, s.opacity, s.transform, s.filter, s.fill].join("|");
+        for (const el of [...document.body.querySelectorAll("*")].slice(0, 20000)) {
+            const b = el.getBoundingClientRect(), s = getComputedStyle(el);
+            if (!b.width || !b.height || s.visibility !== "visible" || s.opacity === "0") continue;
+            const words = ownWords(el);
+            add([Math.round(b.left + scrollX), Math.round(b.top + scrollY), Math.round(b.width), Math.round(b.height), words, dress(s), el.currentSrc || ""].join("|"));
+            for (const part of ["::before", "::after"]) {
+                const p = getComputedStyle(el, part);
+                if (!/^(none|normal)$/.test(p.content)) add([p.content, p.position, p.left, p.top, p.width, p.height, dress(p)].join("|"));
+            }
+        }
+        add(dress(getComputedStyle(document.body)) + dress(getComputedStyle(document.documentElement)));
+        return n;
+    }
+
     /** What stands out of the flow and lies on other words: also a sign put there by ::before or ::after. */
-    function overlaps(all) {
+    function overlaps(all, drawn) {
         const boxes = [];
         for (const el of [...document.body.querySelectorAll("*")].slice(0, 20000)) {
             const s = getComputedStyle(el), b = el.getBoundingClientRect();
             if (/^(absolute|fixed)$/.test(s.position) && room(b) && (plain(el.innerText || "") || el.querySelector("svg, img"))) boxes.push({ el, box: showing(el, b), name: nameOf(el) });
-            for (const part of ["::before", "::after"]) {
-                const p = getComputedStyle(el, part);
-                if (p.position !== "absolute" || /^(none|normal|"")$/.test(p.content) || p.visibility !== "visible" || +p.opacity < 0.05) continue;
-                let home = el;
-                while (home !== document.documentElement && getComputedStyle(home).position === "static") home = home.parentElement;
-                const h = home.getBoundingClientRect(), left = h.left + home.clientLeft + parseFloat(p.left) + (parseFloat(p.marginLeft) || 0), top = h.top + home.clientTop + parseFloat(p.top) + (parseFloat(p.marginTop) || 0);
-                const wide = parseFloat(p.width) + (parseFloat(p.paddingLeft) || 0), high = parseFloat(p.height) + (parseFloat(p.paddingTop) || 0);
-                if ([left, top, wide, high].every(Number.isFinite)) boxes.push({ el: null, box: showing(el, { left, top, right: left + wide, bottom: top + high }), name: `the ${p.content.slice(0, 20)} that ${part} puts at "${nameOf(el)}"`, sign: `${part} ${p.content}` });
-            }
         }
+        for (const d of drawn) if (d.box && (d.words || d.thin)) boxes.push({ el: null, box: d.box, thin: d.thin, name: `the ${d.what} that ${d.part} puts at "${d.at}"`, sign: `${d.part} ${d.what.replace(/\d+ px high/, "")}` });
         const out = [], seen = new Set();
-        for (const { el, box, name, sign } of boxes) {
+        for (const { el, box, name, sign, thin } of boxes) {
             if (!box || out.length >= 40 || seen.has(sign || name)) continue;
-            const on = all.find((t) => !(el && (el.contains(t.el) || t.el.contains(el))) && t.rects.some((r) => { const c = cut(box, r); return c.right - c.left > 2 && c.bottom - c.top > 4; }));
+            const on = all.find((t) => !(el && (el.contains(t.el) || t.el.contains(el))) && t.rects.some((r) => { const c = cut(box, r); return c.right - c.left > (thin ? 0.9 : 2) && c.bottom - c.top > 4; }));
             if (on) { seen.add(sign || name); out.push({ name, sign: sign || name, on: on.words.slice(0, 60) }); }
         }
         return out;
@@ -183,14 +290,40 @@ function measure(view) {
             if (!key || seen.has(key)) continue;
             seen.add(key);
             const of = (head || entry).dataset.section || "";
-            put(head ? { heading: plain(head.innerText).slice(0, 60), of } : { count: 1, of });
+            put(head ? { heading: plain(head.innerText).slice(0, 60), of, top: !head.dataset.heading || head.dataset.heading === "section" } : { count: 1, of });
         }
         return out.slice(0, 60);
+    }
+
+    /** How the page writes a heading of each kind and an entry: its own names of classes, which its source may not have. */
+    function markup(all) {
+        const out = new Map();
+        for (const { el } of all) {
+            const head = el.closest("[data-heading]"), entry = head ? null : el.closest("[data-entry]"), what = head ? `A ${head.dataset.heading} heading` : entry && `An entry, its ${entry.tagName.toLowerCase()}`;
+            if (what && !out.has(what) && out.size < 5) out.set(what, plain((head || entry).outerHTML).slice(0, 500));
+        }
+        return [...out].map(([what, html]) => ({ what, html }));
+    }
+
+    /** What stands side by side in the part that holds the headings, in order: for whoever wants to move or wrap a section. */
+    function beside() {
+        const heads = [...document.querySelectorAll("[data-heading][data-section]")];
+        if (heads.length < 2) return null;
+        let home = heads[0].parentElement;
+        while (!heads.every((h) => home.contains(h))) home = home.parentElement;
+        const out = [];
+        for (const el of [...home.children].filter((c) => !/^(SCRIPT|STYLE)$/.test(c.tagName))) {
+            const marked = el.matches("[data-section]") ? el : el.querySelector("[data-section]"), head = el.matches("[data-heading]") ? el.dataset.heading : "";
+            const key = `${el.tagName.toLowerCase()}${head ? `, the ${head} heading "${plain(el.innerText).slice(0, 40)}"` : ""}${marked ? ` of ${marked.dataset.section}` : ""}`, last = out.at(-1);
+            if (last && last.key === key) last.count++; else out.push({ key, count: 1 });
+        }
+        return { home: plain(home.cloneNode(false).outerHTML.replace(/<\/[^>]*>$/, "")).slice(0, 200), parts: out.slice(0, 40).map(({ key, count }) => (count > 1 ? `${count} x ${key}` : key)) };
     }
 
     // What one can see change when something is pressed: how many letters show, and the ground of the page.
     const state = () => { const all = texts(); return { chars: all.reduce((n, t) => n + t.words.length, 0), ground: hex(ground(document.body) || [0, 0, 0]), sign: all.map((t) => `${t.words}${getComputedStyle(t.el).color}`).join("|") }; };
     const short = ({ chars, ground: g }) => ({ chars, ground: g });
+    const parts = () => texts().map((t) => t.words.slice(0, 40));
 
     async function press() {
         const all = [...document.body.querySelectorAll("*")].filter((el) => !el.closest("a[href]") && (pressed.has(el) || el.matches("button, summary, [role=button]")
@@ -203,8 +336,9 @@ function measure(view) {
         }
         const out = [];
         for (const el of [...kinds.values()].slice(0, 8)) {
-            const name = nameOf(el), native = el.matches("button, summary, input"), steps = [state()];
-            for (let i = 0; i < 3; i++) { el.click(); await pause(350); steps.push(state()); }
+            const name = nameOf(el), native = el.matches("button, summary, input"), steps = [state()], all = parts();
+            let hides = [];
+            for (let i = 0; i < 3; i++) { el.click(); await pause(350); steps.push(state()); if (!i) { const left = new Set(parts()); hides = all.filter((w) => !left.has(w)); } }
             const works = steps.some((s) => s.sign !== steps[0].sign);
             let keys = native || Boolean(el.querySelector("button, summary"));
             if (!keys && works) {
@@ -216,7 +350,7 @@ function measure(view) {
                     keys = state().sign !== was.sign;
                 }
             }
-            out.push({ name, works, keys, says: says(el), steps: steps.map(short) });
+            out.push({ name, works, keys, says: says(el), steps: steps.map(short), hides: { count: hides.length, first: hides.slice(0, 24) } });
         }
         return out;
     }
@@ -257,10 +391,11 @@ function measure(view) {
         const still = document.createElement("style");
         still.textContent = "*, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; }";
         document.head.append(still);
+        await Promise.race([document.fonts.ready, pause(3000)]);
         await pause(300);
-        const words = texts();
+        const words = texts(), drawn = signs();
         const page = ground(document.body) || [0, 0, 0];
-        const found = { ...looks(words), outline: outline(words), glares: glares(page), overlaps: overlaps(words), wider: Math.round(document.documentElement.scrollWidth - innerWidth), chars: words.reduce((n, t) => n + t.words.length, 0), ground: hex(page) };
+        const found = { ...looks(words), outline: outline(words), markup: markup(words), beside: beside(), glares: glares(page), overlaps: overlaps(words, drawn), signs: drawings(drawn), beyond: beyond(), broken: broken(words), squeezed: squeezed(), widest: widest(), sum: sum(), wider: Math.round(document.documentElement.scrollWidth - innerWidth), chars: words.reduce((n, t) => n + t.words.length, 0), ground: hex(page) };
         if (view.tries) { found.typed = await type(); found.presses = await press(); }
         return { ...found, errors };
     }
@@ -271,19 +406,44 @@ const PLACES = { wide: "On a wide light page", dark: "On the dark page", narrow:
 
 const PLAIN = "ordinary text";
 
+const inOrder = (parts) => parts.map((p) => (p.heading ? `"${p.heading}"` : `${p.count} ${p.count === 1 ? "entry" : "entries"}${p.of ? ` of ${p.of}` : ""}`)).join(", ");
+
+/** What stands on a page, for somebody who knows only its code: its headings and entries in order, and how one of each is written. */
+function shows({ wide }) {
+    if (!wide || wide.failed) return [];
+    return [wide.outline.length && `From top to bottom: ${inOrder(wide.outline)}.`.slice(0, 1500), ...wide.markup.map(({ what, html }) => `${what}: ${html}`),
+        wide.beside && `Side by side in ${wide.beside.home}: ${wide.beside.parts.join("; ")}.`.slice(0, 1500)].filter(Boolean);
+}
+
+/** Whether two measured pages are the same to whoever looks at them and clicks on them. */
+const alike = (a, b) => views.every(({ name }) => a[name] && b[name] && !a[name].failed && !b[name].failed && ["sum", "ground", "presses", "typed"].every((k) => JSON.stringify(a[name][k]) === JSON.stringify(b[name][k])));
+
 /** What the change did, and what is wrong with it, each in one sentence. */
 function compare(before, after, wish = "") {
     const faults = [], facts = [], same = [];
+    let extent = 0;   // how far the faults go: between two versions with as many faults, the milder one is better
     for (const { name, width } of views) {
         const was = before[name], now = after[name], at = PLACES[name];
         if (!was || !now || was.failed || now.failed) continue;
         for (const e of now.errors) if (!was.errors.includes(e) && !faults.some((f) => f.includes(e))) faults.push(`A script stops with an error: ${e}`);
         const known = new Set(was.faint.map((f) => f.words)), faint = now.faint.filter((f) => !known.has(f.words));
+        const past = now.beyond.filter((words) => !was.beyond.includes(words));
+        const split = now.broken.filter((word) => !was.broken.includes(word));
+        extent += (faint.length + split.length + past.length) / 1000 + Math.max(0, now.wider - Math.max(was.wider, 2)) / 2000;
         if (faint.length) {
             const worst = [...faint].sort((a, b) => a.ratio - b.ratio)[0];
             faults.push(`${at}, ${faint.length === 1 ? "one text is" : `${faint.length} texts are`} hard to read, for example "${worst.words}" (${worst.kind}): ${worst.ink} on ${worst.ground}, contrast ${worst.ratio}, and it should be at least 4.5.`);
         }
-        if (now.wider > 2 && now.wider > was.wider + 2) faults.push(`${at}, the page is ${now.wider} px wider than the ${width} px of the screen, so it scrolls sideways.`);
+        if (now.wider > 2 && now.wider > was.wider + 2) faults.push(`${at}, the page is ${now.wider} px wider than the ${width} px of the screen, so it scrolls sideways.${now.widest ? ` What sticks out furthest: ${now.widest}.` : ""}`);
+        if (past.length) faults.push(`${at}, ${past.length === 1 ? "one text is" : `${past.length} texts are`} cut off at the right and can't be scrolled to, for example "${past[0]}". Hiding what is too wide is no repair: it has to fit or wrap.`);
+        if (split.length && name !== "dark") faults.push(`${at}, ${split.length === 1 ? "one word breaks" : `${split.length} words break`} in the middle, for example "${split[0]}": its column is too narrow, or the style breaks words anywhere.`);
+        if (now.squeezed.some((src) => !was.squeezed.includes(src)) && name !== "dark") faults.push(`${at}, a picture is squeezed: it lost its proportions.`);
+        for (const d of now.signs) {
+            if (was.signs.some((e) => e.key === d.key)) continue;
+            if (name !== "narrow") facts.push(`${at}: ${d.part} draws ${d.words ? d.what : `a ${d.what}`}, ${d.ink}, at ${d.count} ${d.count === 1 ? "place" : "places"}${d.of ? ` in ${d.of}` : ""}, the first at "${d.at}".`);
+            if (d.ratio < 1.3) faults.push(`${at}, ${d.words ? d.what : `the ${d.what}`} that ${d.part} draws at "${d.at}" can't be told from the ground: ${d.ink} on ${now.ground}.`);
+        }
+        for (const d of was.signs) if (name === "wide" && !now.signs.some((e) => e.key === d.key)) facts.push(`${at}: ${d.words ? d.what : `the ${d.what}`} that ${d.part} drew at "${d.at}" is gone.`);
         const lay = new Set(was.overlaps.map((o) => o.sign));
         for (const o of now.overlaps) if (!lay.has(o.sign) && !faults.some((f) => f.includes(`${o.name} lies`))) faults.push(`${at}, ${o.name} lies over the words "${o.on}".`);
         if (name !== "narrow") for (const kind of new Set([...Object.keys(was.kinds), ...Object.keys(now.kinds)])) {
@@ -306,12 +466,25 @@ function compare(before, after, wish = "") {
             if (two && !was.kinds[PLAIN].second) faults.push(`Ordinary text was of one size and has two now: ${text} px, and ${two.px} px for example in "${two.words}".`);
         }
         if (name === "wide") {
-            const line = (parts) => parts.map((p) => (p.heading ? `"${p.heading}"` : `${p.count} ${p.count === 1 ? "entry" : "entries"}${p.of ? ` of ${p.of}` : ""}`)).join(", ");
+            const line = inOrder;
             const [a, b] = [line(was.outline), line(now.outline)];
-            if (a !== b) facts.push(`From top to bottom it was: ${a}. It is now: ${b}.`.slice(0, 2000));
-            // An entry above the heading of its own section, where that wasn't so.
-            const early = (parts) => parts.filter((p, i) => p.count && p.of && parts.findIndex((q) => q.heading && q.of === p.of) > i).map((p) => p.of);
-            for (const of of new Set(early(now.outline))) if (!early(was.outline).includes(of)) faults.push(`Entries of the section ${of} stand above their own heading, "${now.outline.find((p) => p.heading && p.of === of).heading}".`);
+            if (a !== b) facts.push(`From top to bottom it was: ${a}. It is now: ${b}.`.slice(0, 3000));
+            else if (a) same.push(`From top to bottom: ${a}.`.slice(0, 1500));
+            // Entries under the heading of another section, or above their own, where that wasn't so. Which heading is whose, the page says itself.
+            const strays = (parts) => {
+                const out = new Map();
+                let over = null;
+                for (const p of parts) {
+                    if (p.heading) { if (p.of && p.top) over = p; }
+                    else if (p.of && (over ? over.of !== p.of : parts.some((q) => q.top && q.of === p.of)) && !out.has(p.of)) out.set(p.of, over);
+                }
+                return out;
+            };
+            const before = strays(was.outline);
+            for (const [of, over] of strays(now.outline)) {
+                const own = now.outline.find((p) => p.top && p.of === of);
+                if (!before.has(of) && own) faults.push(`Entries of the section ${of} stand ${over ? `under the heading "${over.heading}"` : "above their own heading"}, not under "${own.heading}": a section moves with all its parts, the heading and what follows it.`);
+            }
             const asks = /\b(text|font|letters?|type|words|everything)\b[^.;,]{0,30}\b(larger|bigger|smaller)\b|\b(larger|bigger|smaller)\b[^.;,]{0,12}\b(text|font|letters?|type|words)\b/i.exec(wish);
             const x = was.kinds[PLAIN], y = now.kinds[PLAIN], way = asks && (/smaller/i.test(asks[0]) ? "smaller" : "larger");
             if (asks && x && y && (way === "smaller" ? y.size >= x.size : y.size <= x.size)) faults.push(`The wish asks for ${way} text, and ordinary text was ${x.size} px and is ${y.size} px.`);
@@ -331,7 +504,8 @@ function compare(before, after, wish = "") {
         for (const p of now.presses || []) {
             if ((was.presses || []).some((q) => q.name === p.name)) continue;
             const [a, b, c] = p.steps.map((s) => s.chars), share = (n) => `${Math.round((n / a) * 100)}%`;
-            facts.push(`Clicking "${p.name}" ${!p.works ? "changes nothing that shows" : `leaves ${share(b)} of the page's letters showing, clicking again ${share(c)}`}.`);
+            facts.push(`Clicking "${p.name}" ${!p.works ? "changes nothing that shows" : `leaves ${share(b)} of the page's letters showing, clicking again ${share(c)}`}.${p.hides.count ? ` It hides ${p.hides.count} ${p.hides.count === 1 ? "text" : "texts"}: ${p.hides.first.map((w) => `"${w}"`).join(", ")}${p.hides.count > p.hides.first.length ? " and more" : ""}.` : ""}`);
+            if (!p.works && !/print|copy|download|share|mail/i.test(p.name)) faults.push(`"${p.name}" can be clicked, but clicking it three times changes nothing that shows.`);
             if (p.works && !p.keys) faults.push(`"${p.name}" can be clicked but not used with the keyboard (Tab, then Enter or Space).`);
             if (p.works && !p.says) faults.push(`Nothing on the page shows that "${p.name}" can be clicked, such as an arrow that turns.`);
         }
@@ -346,10 +520,12 @@ function compare(before, after, wish = "") {
             }
         }
     }
-    return { faults: faults.slice(0, 10), facts: facts.slice(0, 24), same: same.slice(0, 16) };
+    const idle = alike(before, after);
+    if (idle && !faults.length) faults.push("Nothing changed that can be seen or clicked: this version doesn't do what the wish asks for.");
+    return { faults: faults.slice(0, 10), facts: facts.slice(0, 24), same: same.slice(0, 16), bad: idle ? 100 : faults.length + Math.min(0.9, extent) };
 }
 
-return { views, measure, compare };
+return { views, measure, compare, shows, alike };
 })();
 
 if (typeof module === "object" && module.exports) module.exports = pageCheck;

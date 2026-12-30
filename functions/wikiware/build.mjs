@@ -37,7 +37,8 @@ mkdirSync(out, { recursive: true });
 /* ── How the site came to be ── */
 // The parts of the box and the core that every site has. A site adds the parts of its own page, in story.parts.
 const PARTS = {
-  'prompt-box': { in: 'box', at: '#spot', side: 'after', name: 'the prompt box' },
+  // The one question mark at first: it shows and hides the others.
+  'prompt-box': { in: 'box', at: '#spot', side: 'after', name: 'the prompt box', control: true },
   'example-chips': { in: 'box', at: '#chips', side: 'after', name: 'the suggestions' },
   'account-window': { in: 'box', at: '#account', side: 'after', name: 'the choice of AI' },
   cost: { in: 'box', at: '#account', side: 'after', name: 'the choice of AI' },

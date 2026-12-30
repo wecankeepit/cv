@@ -12,6 +12,9 @@ frontend/public/cv.pdf
 
 # Made by the build
 frontend/public/site.html
+frontend/public/index.html
+frontend/public/robots.txt
+frontend/public/sitemap.xml
 frontend/public/chat.html
 frontend/public/box.html
 frontend/public/frame.html

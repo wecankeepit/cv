@@ -105,7 +105,8 @@ module.exports = {
         topics: "her offices, judgments, writing or prizes",
         topicsAnd: "her offices, judgments, writing, prizes",
         frame: "Example CV of Navi Pillay",
-        hint: `Ask anything, provide feedback, and/or improve ${new URL(SITE).host} now by sharing your thoughts`,
+        hint: `Ask anything, provide feedback, and/or improve ${new URL(SITE).host} immediately by sharing your thoughts.`,
+        ps: "", phone: "",                              // a smaller line in the open box that ends with a telephone number, if you want to be called
         suggestions: ["What did she do before 1995?", "Make the section headings dark red", "Add a button that shows only the judgments", "How does this page work?"],
     },
 

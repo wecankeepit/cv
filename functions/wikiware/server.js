@@ -1586,7 +1586,19 @@ function requestKeyOf({ visitor, base, patches, messages }) {
  *   { type:'stale', baseHash }                    the published page changed under the visitor
  *   { type:'expired' }                            the token is not one of ours, or is too old
  */
-async function handleTurn(ai, { messages, branch, visitor, pending, settle, free, noAgent = false, quick = false, broke = null, needs = [], textFiles = [], own = null, plans = false, owner = false, loadBase = fetchBase, answer = answerQuestion, switches = readSwitches, freeModels = loadFreeCatalog, loadLibrary = fetchLibrary, loadLinks = webpages.linkedPages }) {
+/** What the page found when it tried a change and measured it, for the model that wrote it; null when it says nothing usable. */
+function cleanTried(tried) {
+    if (!tried || typeof tried !== "object") return null;
+    const lines = (list, most, count = 12) => (Array.isArray(list) ? list.filter((l) => typeof l === "string" && l).slice(0, count).map((l) => l.slice(0, most)) : []);
+    const faults = lines(tried.faults, 400);
+    return faults.length ? { faults, facts: lines(tried.facts, 3000, 24), shown: lines(tried.shown, 1600), ops: typeof tried.ops === "string" ? tried.ops.slice(0, 12000) : "" } : null;
+}
+const triedWords = ({ faults, facts, shown, ops }) => ["The page tried your last change in a browser, in light, in dark and on a phone, and measured it. This is wrong with it:", ...faults.map((f) => `- ${f}`),
+    ...(facts.length ? ["What it changed, as measured; check that this is what the wish asks for, no less and nothing else:", ...facts.map((f) => `- ${f}`)] : []),
+    ...(shown.length ? ["What stands on the page with that change in it:", ...shown.map((l) => `- ${l}`)] : []),
+    ...(ops ? [`Your last change was: ${ops}`] : []), "Write the whole change again, complete: keep what was right and put right what is listed."].join("\n");
+
+async function handleTurn(ai, { messages, branch, visitor, pending, settle, free, noAgent = false, quick = false, broke = null, tried = null, needs = [], textFiles = [], own = null, plans = false, owner = false, loadBase = fetchBase, answer = answerQuestion, switches = readSwitches, freeModels = loadFreeCatalog, loadLibrary = fetchLibrary, loadLinks = webpages.linkedPages }) {
     const token = pending ? readPending(pending) : null;
     if (pending && (!token || owner !== true)) return { type: "expired", route: "edit" };
     const ticket = !pending && settle ? readTicket(settle.ticket) : null;
@@ -1642,7 +1654,7 @@ async function handleTurn(ai, { messages, branch, visitor, pending, settle, free
     }
     // `own` asks a model on the visitor's own account.
     // The page ran the last change, its script stopped, and the page took it back: what to put right.
-    const wrong = broke ? `The page ran the JavaScript you wrote and it stopped with this error: ${JSON.stringify(broke.slice(0, 200))}. Write the whole change again, complete and without that error.` : null;
+    const wrong = broke ? `The page ran the JavaScript you wrote and it stopped with this error: ${JSON.stringify(broke.slice(0, 200))}. Write the whole change again, complete and without that error.` : tried ? triedWords(tried) : null;
     if (own) return turnOnOwn(ctx, own, wrong);
     if (!GATEWAY) return patchResult(ctx, { reply: "This box answers and makes changes on an AI account of your own. Sign in to one below, then ask again.", ops: [], backend: "off", failed: "not signed in" });
     if (ticket) {
@@ -1824,7 +1836,7 @@ exports.wikiware = onRequest(
         const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
         try {
-            const { messages, pow, branch: rawBranch, visitor: rawVisitor, pending, settle, free, freeFailed, agentFailed, quick, broke, attached, needs: rawNeeds, pass, files, tier, plans, zone } = req.body || {};
+            const { messages, pow, branch: rawBranch, visitor: rawVisitor, pending, settle, free, freeFailed, agentFailed, quick, broke, tried, attached, needs: rawNeeds, pass, files, tier, plans, zone } = req.body || {};
             const visitor = typeof rawVisitor === "string" ? rawVisitor.slice(0, 40) : null;
 
             if (!waiting && !settling) {
@@ -1865,6 +1877,7 @@ exports.wikiware = onRequest(
                 noAgent: typeof agentFailed === "string",
                 quick: quick === true && !(attached > 0),
                 broke: typeof broke === "string" && broke ? broke : null,
+                tried: cleanTried(tried),
                 needs: Array.isArray(rawNeeds) ? ["image", "file"].filter((n) => rawNeeds.includes(n)) : [],
                 textFiles: own && (own.provider === "free" || own.carry) ? cleanFiles(files) : [],
             });
@@ -1929,4 +1942,4 @@ exports.wikiware = onRequest(
     }
 );
 
-exports._test = { boxOf, boxSection, wantsBox, openDocs, fromPublicCopy, wantsWholePage, cannotAnswer, linkedNote, linkedSection, pageText, buildCompactPrompt, buildPlansPrompt, checkPlansMessages, shareRoom, sourceOf, joinSources, sourceSection, openable, shownIds, fetchLibrary, lightRateLimit, cleanWake, outlineOf, isWorkingNote, buildAgentPrompt, cleanAgent, openedIds, agentLabel, bodyOf, readWish, buildPrompt, readPatch, mendLineBreaks, handleTurn, applyReplaces, checkPatch, cleanBranch, hashOf, parseJson, countOf, signPending, readPending, signTicket, readTicket, chooseFreeModels, fromFirestore, loadFreeCatalog, freeLabel };
+exports._test = { boxOf, boxSection, wantsBox, openDocs, fromPublicCopy, wantsWholePage, cannotAnswer, linkedNote, linkedSection, pageText, buildCompactPrompt, buildPlansPrompt, checkPlansMessages, shareRoom, sourceOf, joinSources, sourceSection, openable, shownIds, fetchLibrary, lightRateLimit, cleanWake, outlineOf, isWorkingNote, buildAgentPrompt, cleanAgent, openedIds, agentLabel, bodyOf, readWish, buildPrompt, readPatch, mendLineBreaks, handleTurn, cleanTried, triedWords, applyReplaces, checkPatch, cleanBranch, hashOf, parseJson, countOf, signPending, readPending, signTicket, readTicket, chooseFreeModels, fromFirestore, loadFreeCatalog, freeLabel };

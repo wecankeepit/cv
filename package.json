@@ -7,7 +7,7 @@
   "scripts": {
     "setup": "npm --prefix functions install",
     "update": "node functions/update_cv.js",
-    "build": "npm run update && node frontend/build-site.mjs && node functions/wikiware/build.mjs",
+    "build": "npm run update && node frontend/build-site.mjs && node functions/wikiware/build.mjs && node frontend/front.mjs frontend/public",
     "dev": "npm run update && node frontend/build-site.mjs && node functions/wikiware/dev.js",
     "pdf": "node functions/update_cv.js --pdf",
     "test": "node --test functions/update_cv.test.js frontend/mark-sections.test.mjs functions/wikiware/*.test.js"

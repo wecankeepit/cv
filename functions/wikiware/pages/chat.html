@@ -623,28 +623,6 @@
         if (stop) stop();
         if (e.data.on) point();
       });
-{{#if harness}}
-      /* What a visitor sees, in one number: place, words, colors and type of all that shows. The core compares it with another version's. */
-      const looks = () => {
-        let n = 5381;
-        const add = (text) => { for (let i = 0; i < text.length; i++) n = (Math.imul(n, 33) ^ text.charCodeAt(i)) >>> 0; };
-        for (const el of [...document.body.querySelectorAll('*')].slice(0, 20000)) {
-          const b = el.getBoundingClientRect();
-          if (!b.width || !b.height) continue;
-          const s = getComputedStyle(el);
-          if (s.visibility !== 'visible' || s.opacity === '0') continue;
-          const words = [...el.childNodes].filter((c) => c.nodeType === 3).map((c) => c.data.trim()).join(' ');
-          add([Math.round(b.left + window.scrollX), Math.round(b.top + window.scrollY), Math.round(b.width), Math.round(b.height), words, words && s.color,
-            words && s.textDecorationLine, words && s.fontFamily, words && s.fontSize, words && s.fontWeight, words && s.fontStyle, s.backgroundColor, s.backgroundImage,
-            s.boxShadow, s.borderTop, s.borderBottom, s.borderLeft, s.borderRadius, s.opacity, s.transform, s.filter, s.fill, el.currentSrc || ''].join('|'));
-        }
-        add(getComputedStyle(document.body).backgroundColor + getComputedStyle(document.documentElement).backgroundColor);
-        return { sum: n, under: [window.innerWidth, document.documentElement.getAttribute('data-theme')].join() };
-      };
-      window.addEventListener('message', (e) => {
-        if (e.data && e.data.wikiware === 1 && e.data.type === 'looks') post({ type: 'looks', id: e.data.id, ...looks() });
-      });
-{{/if}}
       const restore = () => { if (state.scroll) window.scrollTo(0, state.scroll); };
       const theme = () => post({ type: 'theme', theme: document.documentElement.getAttribute('data-theme'), mode: document.documentElement.getAttribute('data-theme-mode') });
       document.addEventListener('DOMContentLoaded', () => {
@@ -722,10 +700,11 @@
     /** A script element that runs one of the functions above with its data. */
     const inlineScript = (fn, ...data) => `<script>(${fn})(${data.map((d) => JSON.stringify(d === undefined ? null : d).replace(/</g, '\\u003c')).concat(String(frameWatch), String(visitWatch), String(storyMarks)).join(', ')});<\/script>`;
 
-    /* How the site came to be: a question mark beside a part, in either frame, opens the passages behind it here in the core.
+    /* How the site came to be: the question mark beside the box shows and hides the others, in either frame, and each of those opens
+       the passages behind its part here in the core.
        A visitor's changes don't reach it, and the marks are no part of what a model reads or a visitor downloads. */
     let story = null, storyPlaces = [];
-    const storyIn = (where) => storyPlaces.filter((p) => p.in === where).map(({ id, at, side, name, whole }) => ({ id, at, side, name, whole }));
+    const storyIn = (where) => storyPlaces.filter((p) => p.in === where).map(({ id, at, side, name, whole, control, corner }) => ({ id, at, side, name, whole, control, corner }));
     function useStory(data) {
       storyPlaces = data.places.map((p, id) => ({ ...p, id }));
       /** To the frame that holds the part. */
@@ -736,7 +715,11 @@
         else for (let i = 0; i < inside.length; i++) windows.push(inside[i]);
         for (const w of windows) { w.focus(); w.postMessage({ wikiware: 1, type, place }, '*'); }
       };
-      story = storyPanel({ story: data, show: (place) => tell('story-show', place), closed: (place) => tell('story-focus', place),
+      const marks = (shown) => {
+        const inside = boxFrame.contentWindow;
+        for (const w of inside ? [inside, ...Array.from({ length: inside.length }, (_, i) => inside[i])] : []) w.postMessage({ wikiware: 1, type: 'story-marks', shown }, '*');
+      };
+      story = storyPanel({ story: data, show: (place) => tell('story-show', place), closed: (place) => tell('story-focus', place), marks,
         size: (px) => root.style.setProperty('--story-width', `${px}px`) });
     }
 
@@ -950,9 +933,6 @@
         pushState();
         tellBox({ type: 'event', name: 'pointed' });
       }
-{{#if harness}}
-      if (m.type === 'looks') workbench.seen(m);
-{{/if}}
       if (m.type === 'scroll' && typeof m.y === 'number') frameState.scroll = m.y;
       if (m.type === 'theme') {
         if (['auto', 'light', 'dark'].includes(m.mode)) frameState.themeMode = m.mode;
@@ -2067,25 +2047,10 @@
       /* A coding AI reports to a programmer, often file by file. The box shows the first line, so that must mean something to a visitor. */
       const words = (reply) => (reply && !/^[^\n]*(:\s*$|\.(html|css|m?js|json|md)\b)/m.test(reply.trim().split('\n')[0]) ? reply : ['A coding AI made this version.', reply].filter(Boolean).join('\n\n'));
 
-      /* How the page looks now: { sum, under }, or null when it doesn't say. */
-      let asking = 0;
-      const waiting = new Map();
-      function looks() {
-        const id = ++asking, inside = boxFrame.contentWindow;
-        return new Promise((done) => {
-          waiting.set(id, done);
-          setTimeout(done, 1500, null);
-          for (let i = 0; inside && i < inside.length; i++) inside[i].postMessage({ wikiware: 1, type: 'looks', id }, '*');
-        }).finally(() => waiting.delete(id));
-      }
-      function seen(m) { const done = waiting.get(m.id); if (done) done({ sum: m.sum, under: m.under }); }
-      const same = (a, b) => Boolean(a && b && a.under === b.under && a.sum === b.sum);
-      const differ = (a, b) => Boolean(a && b && a.under === b.under && a.sum !== b.sum);
-
       /** How the page with these changes turns out, by the name of the view: measured in a frame nobody sees. */
       async function found(patches) {
         const html = compose(base.source, 'page', null, patches), out = {};
-        for (const view of pageCheck.views) {
+        await Promise.all(pageCheck.views.map(async (view) => {
           const frame = document.createElement('iframe');
           Object.assign(frame, { src: 'frame.html', tabIndex: -1 });
           frame.setAttribute('sandbox', 'allow-scripts');
@@ -2104,16 +2069,31 @@
             document.body.append(frame);
           });
           if (out[view.name].failed) console.warn(`[wikiware] the page could not be measured (${view.name}):`, out[view.name].failed);
-        }
+        }));
         return out;
       }
 
+      /** What a version still gets wrong, for the visitor: a model often says that all is well. */
+      const honest = (faults) => (faults.length ? `Not right yet: ${faults[0].split(/\.\s/)[0].replace(/\.$/, '')}.` : '');
+
+      /** How a change turns out before the visitor has seen it: { faults, facts, bad, shown }, or null when that can't be told soon. */
+      async function judge(before, patch, wish) {
+        const both = Promise.all([found(before), found([...before, patch])]);
+        const got = await Promise.race([both.catch(() => null), new Promise((done) => setTimeout(done, 12000, null))]);
+        if (!got) return null;
+        const { faults, facts, bad } = pageCheck.compare(got[0], got[1], wish);
+        return { faults, facts, bad, shown: pageCheck.shows(got[1]) };
+      }
+
       /** What the harness is told besides the wish: how the version it starts from turned out. */
-      const noteOf = ({ faults, facts, same }) => {
+      const noteOf = (tried, shown) => {
         const list = (title, lines) => (lines.length ? [title, ...lines.map((line) => `- ${line}`)] : []);
+        const now = list('What the page shows now, with its words in place. They come from a document of the site; the one in sample/ may be another. So don\'t search the repository for these words: use the elements and attributes shown here:', shown);
+        if (!tried) return ['', '', '---', 'A note from the page, not the visitor\'s words.', ...now].join('\n');
         return ['', '', '---', `A note from the page, not the visitor's words: a first version of this wish is already in ${page}. Measured in a browser, against the page before it:`,
-          ...list('It changed:', facts), ...list('It left as it was:', same), ...list('What is wrong with it:', faults),
-          'Go through the wish part by part and look for each in these lists. Keep what is right, and correct or finish what is not: what the wish asks for must not stand under "left as it was". If all of it is done, change nothing.',
+          ...list('It changed:', tried.facts), ...list('It left as it was:', tried.same), ...list('What is wrong with it:', tried.faults), ...now,
+          'Go through the wish part by part and look for each in these lists. Keep what is right, and correct or finish what is not: what the wish asks for must not stand under "left as it was". If all of it is done and nothing is wrong, change nothing.',
+          `The page measures your version the same way as soon as you are done, in light, in dark and on a phone, and hands back what is wrong. So write no tests or checks of your own, and don't read how the measuring works: read ${page} and what AGENTS.md says of it, make the change, look once at what you wrote, and finish.`,
           'End with one or two plain sentences to the visitor about the change as a whole.'].join('\n');
       };
 
@@ -2136,7 +2116,7 @@
       }
 
       /** Works on a wish. `before` is what the visitor had when they asked, `looked` how that looked; `said` the message that told them of the quick change `quick`, if there is one. */
-      async function improve({ wish, before, looked, quick, said }) {
+      async function improve({ wish, before, quick, said }) {
         if (!wanted || (quick && !quick.ops.some((op) => placeOf(op) === 'page'))) return;   // the box is no part of the public page
         harness.stop();
         const mine = ++turn, began = Date.now();
@@ -2148,33 +2128,41 @@
           const source = await get(`https://raw.githubusercontent.com/${repo}/${commit}/${page}`);
           /* It starts from the quick version, knowing how that turned out. Its own version is measured the same way, and what is wrong with it goes back to it once. */
           const twin = twinOf(source, before, quick, id);
-          const was = await found(before), first = quick && pageCheck.compare(was, await found([...before, quick]), wish);
+          const was = await found(before), quickly = quick && await found([...before, quick]), first = quick && pageCheck.compare(was, quickly, wish);
           if (first) console.info('[wikiware] the quick version', JSON.stringify(first));
-          let start = twin.start, tried = first, got = null, best = null;
+          let start = twin.start, tried = first, shown = pageCheck.shows(quickly || was), got = null, best = null;
           for (let round = 0; round < 2; round++) {
             if (mine !== turn) return;
             const { ticket } = tickets ? await post({ workTicket: true, pow: await solveProofOfWork() }).catch(() => ({})) : {};
             try {
-              got = await harness.work({ wish: wish + (tried ? noteOf(tried) : ''), commit, ticket, patch: carrying.whole(page, source, start) });
+              got = await harness.work({ wish: wish + noteOf(tried, shown), commit, ticket, patch: carrying.whole(page, source, start) });
             } catch (err) { if (!best || err.kind === 'stopped') throw err; console.warn(`[wikiware] harness, second round, ${err.kind || 'error'}:`, err.message); break; }
-            if (!got.step) break;
+            // It ended without a change although something is wrong: once more. Some models stop in the middle, without a word.
+            if (!got.step) { if (!round && !got.cut && Date.now() - began < 8 * 60000 && (!got.reply || (tried && tried.faults.length))) continue; break; }
             const taken = carrying.carry(got.step, { page: [page], read: () => start });
             const text = taken.files.length ? taken.files[0].text : null, ops = text && twin.ops(text);
             if (!ops || !ops.length || ops.length > 12 || JSON.stringify(ops).length > 40000) { tellGateway(got.id, false); break; }
-            const report = pageCheck.compare(was, await found([...before, { id, ops }]), wish);
+            const seen = await found([...before, { id, ops }]), report = pageCheck.compare(was, seen, wish);
             console.info('[wikiware] the harness\'s version', JSON.stringify(report));
-            if (!best || report.faults.length <= best.report.faults.length) best = { got, ops, report, left: carrying.sayLeft([page], taken.left) };
+            if (!best || report.bad <= best.report.bad) best = { got, ops, report, seen, left: carrying.sayLeft([page], taken.left) };
             if (!report.faults.length || Date.now() - began > 8 * 60000) break;
             start = text;
             tried = report;
+            shown = pageCheck.shows(seen);
           }
-          const unchanged = got && !got.step && !got.cut;
-          if (!best) {
+          // A coding AI can also call a change done that nobody sees.
+          const alike = best && pageCheck.alike(best.seen, quickly || was);
+          if (alike) tellGateway(best.got.id, false);
+          const unchanged = got && !got.cut && (got.step ? alike : got.reply) && !(quick ? first : tried)?.faults.length;
+          // A run that was cut off is only worth a look when it turned out better than what is there.
+          const short = best && best.got.cut && quick && best.report.bad >= first.bad;
+          if (short) tellGateway(best.got.id, false);
+          if (!best || alike || short) {
             if (quick && mine === turn) say({ text: unchanged ? 'A coding AI has looked over this change and left it as it is.' : 'A coding AI also tried this change and didn\u2019t finish. You are looking at the quick version.' });
             return console.warn('[wikiware] the harness made nothing this page can show');
           }
           got = best.got;
-          if (quick && best.report.faults.length > first.faults.length) {
+          if (quick && best.report.bad > first.bad) {
             tellGateway(got.id, false);
             if (mine === turn) say({ text: 'A coding AI also tried this change, but its version had more faults. You are looking at the quick version.' });
             return;
@@ -2182,7 +2170,7 @@
           while (isLoading) await new Promise((r) => setTimeout(r, 500));
           if (mine !== turn || (quick && !branch.patches.some((p) => p.id === id))) return;   // undone, or asked for something else meanwhile
           const better = { id, ops: best.ops, prompt: wish, by: `${got.by.harness} on ${got.by.model}`, at: Date.now(),
-            reply: [words(got.reply), got.cut && 'It ran out of time, so this may be unfinished.', best.left].filter(Boolean).join('\n\n') };
+            reply: [words(got.reply), honest(best.report.faults), got.cut && 'It ran out of time, so this may be unfinished.', best.left].filter(Boolean).join('\n\n') };
           const use = (patch, words) => {
             Object.assign(said, { kind: 'patch', patchId: id, content: words, html: undefined });
             saveBranch();
@@ -2198,16 +2186,13 @@
           async function look() {
             say(null);
             if (quick && !branch.patches.includes(quick)) return;
-            const first = await looked, quickly = quick && await looks();
             const fits = put(id, better), wrong = fits && await trial();
-            // A coding AI can call a change done that nobody sees.
-            const nothing = fits && !wrong && differ(first, quickly) && same(first, await looks());
-            if (!fits || wrong || nothing) {
-              console.warn('[wikiware] the harness\'s change', !fits ? 'does not fit any more' : wrong ? `stopped with an error: ${wrong}` : 'changes nothing that shows');
+            if (!fits || wrong) {
+              console.warn('[wikiware] the harness\'s change', !fits ? 'does not fit any more' : `stopped with an error: ${wrong}`);
               rate(false);
               if (fits) branch.patches = quick ? branch.patches.map((p) => (p === better ? quick : p)) : branch.patches.filter((p) => p !== better);
               render();
-              if (quick) say({ text: `The coding AI\u2019s version ${nothing ? 'changes nothing you can see' : 'does not work here'}. You are looking at the quick version.` });
+              if (quick) say({ text: `The coding AI\u2019s version does not work here. You are looking at the quick version.` });
               return;
             }
             use(better, better.reply);
@@ -2227,7 +2212,7 @@
           if (mine === turn && quick && !['stopped', 'unsupported'].includes(err.kind)) say({ text: 'A coding AI also tried this change and didn\u2019t finish. You are looking at the quick version.' });
         } finally { if (mine === turn) show(false); }
       }
-      return { improve, looks, seen };
+      return { improve, judge, honest };
     })();
 {{/if}}
 
@@ -2271,7 +2256,7 @@
       pushState();
       let changedPage = false;
 {{#if harness}}
-      const before = branch.patches.slice(), looked = workbench.looks();
+      const before = branch.patches.slice();
       const asked = messages.filter((m) => m.role === 'user');   // with this request last
       let improve = null;
 {{/if}}
@@ -2321,7 +2306,10 @@
         // the next one down the list may not answer at all.
         let plainAt = 0, plainRuns = 0;   // where in the list of plain free models this request is, and runs spent on them
         let mended = false;
+        let wrong = [];       // what the version that stays still gets wrong
+        let earlier = null;   // the first version, when it was measured and the model asked once more
         for (;;) {
+        try {
         while (data.type === 'ask') {
           // The model asked to open documents from the library before answering: say which.
           const reading = Array.isArray(data.reading) ? data.reading.map((d) => String(d.title || d.id)) : [];
@@ -2403,6 +2391,12 @@
           data = await post({ ...request, settle: { ticket: data.ticket, text: got.text, by: got.by, opened: got.opened || [], tookMs: Date.now() - askedAt } });
         }
 
+        } catch (err) {
+          if (!earlier) throw err;
+          console.warn('[wikiware] no second version:', err.message);
+        }
+        if (earlier && !(data.type === 'patch' && data.patch && Array.isArray(data.patch.ops) && data.patch.ops.length)) { data = earlier.data; wrong = earlier.faults; break; }
+
         /* A change that brings a script is run once on trial. If it stops with an error the page takes it back
            and asks once more, saying what the error was; a second failure stays, with the usual notice. */
         if (data.type === 'patch' && !mended && data.patch && Array.isArray(data.patch.ops) && data.patch.ops.some((op) => op.type === 'js')) {
@@ -2429,9 +2423,34 @@
             } catch (err) { console.warn('[wikiware] could not ask again:', err.message); }
           }
         }
+{{#if harness}}
+        /* What a free model wrote is measured before the visitor sees it: in light, in dark and on a phone. With faults it is
+           asked once more, told what they are, and the version with fewer of them stays. */
+        if (data.type === 'patch' && data.patch && Array.isArray(data.patch.ops) && data.patch.ops.length && !onOwn && !onPlans && !own.carries
+          && !data.patch.ops.some((op) => placeOf(op) === 'box')) {
+          startLoadingMessages(['Trying the change in light, in dark and on a phone\u2026']);
+          const report = await workbench.judge(before, { id: data.patch.id, ops: data.patch.ops }, val);
+          if (report) console.info(`[wikiware] ${earlier ? 'second' : 'first'} version, faults:`, JSON.stringify(report.faults));
+          wrong = report ? report.faults : [];
+          if (earlier) { if (!report || report.bad > earlier.bad) { data = earlier.data; wrong = earlier.faults; } }
+          else if (report && report.faults.length) {
+            earlier = { data, bad: report.bad, faults: report.faults };
+            startLoadingMessages(['Something about that change isn\u2019t right yet. Improving it\u2026']);
+            plainRuns = 0;
+            const ops = JSON.stringify(data.patch.ops);
+            try {
+              data = await post({ ...request, tried: { faults: report.faults, facts: report.facts, shown: report.shown, ops: ops.length <= 12000 ? ops : '' }, free: FREE_MODE, pow: await solveProofOfWork() });
+              continue;
+            } catch (err) { console.warn('[wikiware] could not ask again:', err.message); }
+          }
+        }
+{{/if}}
         break;
         }
 
+{{#if harness}}
+        if (data.type === 'patch' && data.reply && wrong.length) data.reply += `\n\n${workbench.honest(wrong)}`;
+{{/if}}
         if (data.type === 'patch') {
           if (data.patch && Array.isArray(data.patch.ops) && data.patch.ops.length) {
             const patch = { id: data.patch.id, ops: data.patch.ops, prompt: val, reply: data.reply, by: data.by || null, at: Date.now() };
@@ -2472,7 +2491,7 @@
         // On free AI only: someone's own account or plans have a model of their choice, and attached files stay here.
         if (improve && !onOwn && !onPlans && !own.carries && !files.length) {
           const point = asked.at(-1).target, talk = asked.slice(-4, -1).map((m) => `- ${m.content.slice(0, 500)}`);
-          workbench.improve({ ...improve, before, looked, wish: [val, point && `(They pointed at this part of the page: ${point.about})`,
+          workbench.improve({ ...improve, before, wish: [val, point && `(They pointed at this part of the page: ${point.about})`,
             talk.length && `(Before that, in the same conversation, they wrote:\n${talk.join('\n')})`].filter(Boolean).join('\n\n') });
         }
 {{/if}}
