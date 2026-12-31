@@ -30,7 +30,7 @@ const web = require("./web");
 const claims = require("./claims");
 const record = require("./record");
 const { parseJson, mendLineBreaks } = require("./json");
-const { choose: chooseFreeModels, catalog: loadFreeCatalog, fromFirestore, member, workTicket, asker: freeAsker, UsedUp, AVOID: FREE_AVOID, QUICK_FIRST, CAREFUL_FIRST: LINKED_FIRST } = require("./free");
+const { choose: chooseFreeModels, catalog: loadFreeCatalog, fromFirestore, member, workTicket, asker: freeAsker, UsedUp, AVOID: FREE_AVOID, QUICK, CAREFUL } = require("./free");
 
 const MODEL_NAME = "gemini-3-flash-preview";
 const { site: SITE, words: W, instructions: P, marks: MARKS, page: PAGE, code: CODE } = settings;
@@ -1114,7 +1114,7 @@ async function freeModelsFor(ctx) {
     const catalog = await ctx.freeModels();
     const avoid = ctx.switches.freeAvoid || FREE_AVOID;
     const able = ctx.needs.length ? chooseFreeModels(catalog, ctx.switches.freeModels, avoid, ctx.needs) : [];
-    const first = ctx.switches.freeModels && ctx.switches.freeModels.length ? ctx.switches.freeModels : ctx.whole || ctx.code || (ctx.linked && ctx.linked.read.length && !ctx.linked.carried) ? LINKED_FIRST : ctx.quick ? QUICK_FIRST : [];
+    const first = ctx.switches.freeModels && ctx.switches.freeModels.length ? ctx.switches.freeModels : ctx.whole || ctx.code || (ctx.linked && ctx.linked.read.length && !ctx.linked.carried) ? CAREFUL : ctx.quick ? QUICK : [];
     return able.length ? able : chooseFreeModels(catalog, first, avoid);
 }
 

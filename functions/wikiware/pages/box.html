@@ -269,6 +269,31 @@ localStorage, fetch, alert, confirm and prompt do not work here. The sign-ins, s
       cursor: pointer;
     }
 
+    .clone {
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .clone:hover {
+      color: var(--text-primary);
+    }
+
+    .clone svg {
+      width: 13px;
+      height: 13px;
+      margin-left: 5px;
+      vertical-align: -2px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
     .account select {
       font: inherit;
       color: var(--text-primary);
@@ -478,9 +503,15 @@ localStorage, fetch, alert, confirm and prompt do not work here. The sign-ins, s
       line-height: 1.35;
     }
 
-    .ps a {
-      color: inherit;
+    .ps span {
       white-space: nowrap;
+    }
+
+    /* Some phones make a link of a number by themselves: here it stays plain text. */
+    .ps a {
+      color: inherit !important;
+      text-decoration: none !important;
+      pointer-events: none;
     }
 
     .chat-form__row {
@@ -710,7 +741,7 @@ localStorage, fetch, alert, confirm and prompt do not work here. The sign-ins, s
         autocomplete="off"></textarea>
       <svg class="brand" viewBox="0 0 1242 150" aria-hidden="true"><use href="#brand"/></svg>
 {{#if words.phone}}
-      <p class="ps">{{words.ps}} <a href="tel:+1.{{words.phone}}">{{words.phone}}</a></p>
+      <p class="ps">{{words.ps}} <span>{{words.phone}}</span></p>
 {{/if}}
       <div class="chat-form__row">
         <button type="button" class="chat-form__icon" id="attachButton" aria-label="Attach files" title="Attach files" hidden>
@@ -739,7 +770,7 @@ localStorage, fetch, alert, confirm and prompt do not work here. The sign-ins, s
     <div class="account" id="account" hidden><span id="accountText"></span>
       <label id="plansLevelBox" hidden>Level <select id="plansLevel" aria-label="How strong a model to ask on your plans, 1 to 5">
         <option value="1">1, fastest</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5, strongest (can take 10 to 30 minutes)</option></select></label>
-      <button type="button" class="linklike" id="accountButton"></button></div>
+      <span><button type="button" class="linklike" id="accountButton"></button>{{#if code.repo}} or <button type="button" class="clone" id="cloneButton" data-line="Clone {{code.repo}} and help me run it" title="Copy: Clone {{code.repo}} and help me run it">clone to elsewhere<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></svg></button>{{/if}}</span></div>
 
     <div class="fineprint">Changes you ask for apply only to your copy of this page, kept in this browser. What you type
       is saved to help improve the site and goes to AI models{{#if gateway}}, some of them free services that may keep it{{/if}}.</div>
@@ -972,6 +1003,20 @@ localStorage, fetch, alert, confirm and prompt do not work here. The sign-ins, s
     $('stopPlans').addEventListener('click', () => wikiware.stop());
     $('sayUndo').addEventListener('click', () => wikiware.undo(last.undo));
     $('accountButton').addEventListener('click', () => wikiware.account());
+    // The line for a coding agent. This frame may not use the clipboard's own interface, so the line is copied from a field, and shown when even that is refused.
+    if ($('cloneButton')) $('cloneButton').addEventListener('click', () => {
+      const { line } = $('cloneButton').dataset, field = document.createElement('textarea');
+      field.value = line;
+      field.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.append(field);
+      field.select();
+      let done = false;
+      try { done = document.execCommand('copy'); } catch { /* shown instead */ }
+      field.remove();
+      $('cloneButton').focus();
+      last = { text: done ? 'Copied. Paste it into any coding agent.' : line, undo: '' };
+      drawSay();
+    });
     $('plansLevel').addEventListener('change', (e) => wikiware.level(Number(e.target.value)));
 
     $('row').addEventListener('click', () => view.box(true));
